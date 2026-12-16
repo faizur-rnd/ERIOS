@@ -1,0 +1,13 @@
+[data-theme="admin"][data-mode="light"],
+[data-theme="admin"]:not([data-mode="dark"]) {
+  --admin-background: #f4f5f3;
+  --admin-surface: #ffffff;
+  --admin-secondary-surface: #ecefeb;
+  --admin-sidebar: #343a40;
+  --admin-sidebar-text: #e7e9ec;
+  --admin-heading: #252b31;
+  --admin-body: #59636d;
+  --admin-muted: #84909a;
+  --admin-border: #dce1dd;
+  --admin-focus: #80658f;
+}

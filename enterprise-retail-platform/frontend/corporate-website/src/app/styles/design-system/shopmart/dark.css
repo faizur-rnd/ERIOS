@@ -1,0 +1,9 @@
+[data-theme="shopmart"][data-mode="dark"] {
+  --shopmart-background: #201b1b;
+  --shopmart-surface: #2b2423;
+  --shopmart-elevated-surface: #362d2b;
+  --shopmart-heading: #fff6f1;
+  --shopmart-body: #d1c2bb;
+  --shopmart-muted: #a89992;
+  --shopmart-border: #493b37;
+}

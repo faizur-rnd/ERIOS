@@ -1,0 +1,13 @@
+[data-theme="admin"][data-mode="dark"] {
+  --admin-background: #191e23;
+  --admin-sidebar: #151a1f;
+  --admin-surface: #242b31;
+  --admin-elevated-surface: #2d353c;
+  --admin-table-header: #303a42;
+  --admin-heading: #f0f2f3;
+  --admin-body: #c1c9ce;
+  --admin-muted: #8f9ba3;
+  --admin-border: #3a444c;
+  --admin-primary-action: #9aa8b5;
+  --admin-focus: #b59bc6;
+}

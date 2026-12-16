@@ -1,0 +1,9 @@
+:root,
+[data-theme="shopmart"] {
+  --shopmart-primary: #e85d55;
+  --shopmart-secondary: #72558d;
+  --shopmart-tangerine: #f28c38;
+  --shopmart-sunshine: #f2c14e;
+  --shopmart-leaf: #669b69;
+  --shopmart-berry: #a85d83;
+}

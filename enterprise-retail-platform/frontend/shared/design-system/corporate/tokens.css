@@ -1,0 +1,148 @@
+[data-theme="corporate"] {
+  color-scheme: light;
+
+  /* Core Brand Colours */
+  --corp-primary: #34495e;
+  --corp-primary-hover: #263746;
+  --corp-primary-active: #1e2b38;
+  --corp-secondary: #77838e;
+  --corp-accent: #b77d5b;
+  --corp-accent-hover: #986347;
+  --corp-accent-active: #7f5138;
+  --corp-accent-light: #e9dad0;
+
+  /* Light Mode Surfaces */
+  --corp-background: #f3f1ed;
+  --corp-surface: #ffffff;
+  --corp-heading: #263442;
+  --corp-body: #59636d;
+  --corp-border: #e5e3df;
+  --corp-sage: #e9eef1;
+
+  /* Supporting Colours */
+  --corp-soft-blue: #e9eef1;
+  --corp-pale-copper: #e9dad0;
+  --corp-light-ivory: #faf9f6;
+  --corp-deep-slate: #263746;
+  --corp-muted-grey: #a6adb3;
+  --corp-footer-bg: #263746;
+  --corp-footer-border: rgba(255, 255, 255, 0.12);
+
+  /* Interaction */
+  --corp-card-border-hover: #b7c0c7;
+  --corp-selected: #e9eef1;
+  --corp-focus: #34495e;
+
+  /* Dark Mode Surfaces (used by dark corporate sections) */
+  --corp-dark-background: #17232d;
+  --corp-dark-surface: #202e39;
+  --corp-dark-elevated: #2a3945;
+  --corp-dark-border: #3c4a55;
+  --corp-dark-secondary: #bec6cc;
+  --corp-on-dark: #ffffff;
+
+  /* Semantic Status Colours */
+  --corp-success: #10b981;
+  --corp-warning: #f59e0b;
+  --corp-error: #ef4444;
+  --corp-information: #3b82f6;
+
+  /* Focus */
+  --focus-color: #34495e;
+
+  /* Typography Tokens */
+  --corp-font-sans: var(--font-manrope, var(--font-inter, var(--font-ibm-plex-sans))), var(--font-noto-naskh-arabic), system-ui, sans-serif;
+  --corp-font-arabic: var(--font-noto-naskh-arabic), var(--font-manrope, var(--font-inter, var(--font-ibm-plex-sans))), system-ui, sans-serif;
+  --corp-text-hero: clamp(2.125rem, 1.5rem + 2.5vw, 4rem);
+  --corp-text-page: clamp(2rem, 1.5rem + 1.6vw, 3.25rem);
+  --corp-text-section: clamp(1.75rem, 1.4rem + 1.1vw, 2.625rem);
+  --corp-text-subheading: clamp(1.25rem, 1.15rem + 0.35vw, 1.625rem);
+  --corp-text-body: clamp(1.0625rem, 1.04rem + 0.1vw, 1.125rem);
+  --corp-text-nav: 1rem;
+  --corp-text-button: 1rem;
+  --corp-text-label: clamp(0.9375rem, 0.91rem + 0.08vw, 1rem);
+  --corp-text-small: 0.875rem;
+  --corp-text-caption: 0.875rem;
+  --corp-leading-body: 1.8;
+  --corp-leading-heading: 1.45;
+  --corp-leading-nav: 1.5;
+  --corp-tracking-arabic: 0;
+  --corp-prose-max-width: 68ch;
+
+  /* Light Mode - HSL variables for Tailwind */
+  --background: 40 20% 94%;
+  --foreground: 210 27% 20%;
+  --card: 0 0% 100%;
+  --card-foreground: 210 27% 20%;
+  --popover: 0 0% 100%;
+  --popover-foreground: 210 27% 20%;
+  --primary: 210 29% 29%;
+  --primary-foreground: 0 0% 100%;
+  --secondary: 209 9% 51%;
+  --secondary-foreground: 0 0% 100%;
+  --muted: 203 22% 93%;
+  --muted-foreground: 210 10% 39%;
+  --accent: 22 39% 54%;
+  --accent-foreground: 210 27% 20%;
+  --destructive: 0 84% 60%;
+  --destructive-foreground: 0 0% 100%;
+  --border: 40 10% 89%;
+  --input: 40 10% 89%;
+  --ring: 210 29% 29%;
+  --radius: 0.5rem;
+}
+
+.dark {
+  color-scheme: dark;
+
+  /* Only values that differ from the light theme are overridden here. */
+  --corp-secondary: #bec6cc;
+  --corp-accent: #c58b69;
+  --corp-accent-hover: #d19c7b;
+  --corp-accent-active: #b77d5b;
+
+  /* Dark Mode Surfaces */
+  --corp-background: var(--corp-dark-background);
+  --corp-surface: var(--corp-dark-surface);
+  --corp-heading: #f5f4f0;
+  --corp-body: #bec6cc;
+  --corp-border: var(--corp-dark-border);
+  --corp-sage: var(--corp-dark-elevated);
+
+  /* Supporting Colours */
+  --corp-soft-blue: var(--corp-dark-surface);
+  --corp-pale-copper: #2a3945;
+  --corp-light-ivory: var(--corp-dark-elevated);
+  --corp-deep-slate: var(--corp-dark-background);
+  --corp-muted-grey: #8c979f;
+  --corp-footer-bg: #17232d;
+
+  /* Interaction */
+  --corp-card-border-hover: #56656f;
+  --corp-selected: var(--corp-dark-elevated);
+  --corp-focus: #c58b69;
+  --corp-on-dark: #f5f4f0;
+
+  /* Focus */
+  --focus-color: #c58b69;
+
+  /* Dark Mode - HSL variables for Tailwind (overrides only) */
+  --background: 207 32% 13%;
+  --foreground: 48 20% 95%;
+  --card: 206 28% 17%;
+  --card-foreground: 48 20% 95%;
+  --popover: 207 24% 22%;
+  --popover-foreground: 48 20% 95%;
+  --primary: 22 44% 59%;
+  --primary-foreground: 207 32% 13%;
+  --secondary: 206 28% 17%;
+  --secondary-foreground: 48 20% 95%;
+  --muted: 207 24% 22%;
+  --muted-foreground: 206 12% 77%;
+  --accent: 22 44% 59%;
+  --accent-foreground: 207 32% 13%;
+  --destructive: 0 72% 51%;
+  --border: 206 17% 28%;
+  --input: 206 17% 28%;
+  --ring: 22 44% 59%;
+}

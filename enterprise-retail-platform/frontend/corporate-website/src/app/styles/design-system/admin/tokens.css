@@ -1,0 +1,11 @@
+[data-theme="admin"] {
+  --admin-primary: #343a40;
+  --admin-slate: #697586;
+  --admin-amber: #d99a32;
+  --admin-terracotta: #c76b50;
+  --admin-sage: #66866a;
+  --admin-plum: #80658f;
+  --admin-rose: #b96879;
+  --admin-olive: #899052;
+  --admin-stone: #a49a8c;
+}

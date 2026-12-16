@@ -1,0 +1,7 @@
+[data-theme="admin"] {
+  --admin-status-success: #34845b;
+  --admin-status-warning: #c38a28;
+  --admin-status-error: #c34d45;
+  --admin-status-information: #607d91;
+  --admin-status-neutral: #75808a;
+}

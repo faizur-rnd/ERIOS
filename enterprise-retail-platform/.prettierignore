@@ -1,0 +1,12 @@
+node_modules/
+.next/
+next-env.d.ts
+dist/
+build/
+target/
+coverage/
+package-lock.json
+*.min.*
+*.sql
+*.svg
+public/

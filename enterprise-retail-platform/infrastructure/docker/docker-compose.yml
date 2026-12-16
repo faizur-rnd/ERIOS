@@ -1,0 +1,210 @@
+services:
+  # PostgreSQL Database
+  postgres:
+    image: pgvector/pgvector:pg15
+    container_name: retail-platform-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: retail_platform
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD for Docker Compose}
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD:?Set APP_DB_PASSWORD for Docker Compose}
+      RETAIL_DBA_PASSWORD: ${RETAIL_DBA_PASSWORD:?Set RETAIL_DBA_PASSWORD for Docker Compose}
+      RETAIL_AUDITOR_PASSWORD: ${RETAIL_AUDITOR_PASSWORD:?Set RETAIL_AUDITOR_PASSWORD for Docker Compose}
+      SPRING_DATASOURCE_USERNAME: ${SPRING_DATASOURCE_USERNAME:-retail_app_user}
+      SPRING_DATASOURCE_PASSWORD: ${SPRING_DATASOURCE_PASSWORD:?Set SPRING_DATASOURCE_PASSWORD for Docker Compose}
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+      - ./init-sql:/docker-entrypoint-initdb.d
+    ports:
+      - "5435:5432"
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "postgres"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - retail-network
+
+  # Redis
+  redis:
+    image: redis:7-alpine
+    container_name: retail-platform-redis
+    restart: unless-stopped
+    command:
+      - sh
+      - -c
+      - redis-server --requirepass "$$REDIS_PASSWORD" --maxmemory 256mb --maxmemory-policy noeviction
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?Set REDIS_PASSWORD for Docker Compose}
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli -a \"$$REDIS_PASSWORD\" ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - retail-network
+
+  # RabbitMQ
+  rabbitmq:
+    image: rabbitmq:3-management-alpine
+    container_name: retail-platform-rabbitmq
+    restart: unless-stopped
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_DEFAULT_USER:?Set RABBITMQ_DEFAULT_USER for Docker Compose}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_DEFAULT_PASS:?Set RABBITMQ_DEFAULT_PASS for Docker Compose}
+      RABBITMQ_DEFAULT_VHOST: /
+    ports:
+      - "5672:5672"  # AMQP protocol
+      - "15672:15672"  # Management UI
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "check_port_connectivity"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - retail-network
+
+  # Keycloak (Identity Provider - Optional)
+  # Profile: keycloak (start with: docker-compose --profile keycloak up)
+  keycloak:
+    image: quay.io/keycloak/keycloak:24.0.2
+    container_name: retail-platform-keycloak
+    restart: unless-stopped
+    command: start-dev --import-realm
+    profiles:
+      - keycloak
+    volumes:
+      - ./keycloak/retail-platform-realm.json:/opt/keycloak/data/import/retail-platform-realm.json:ro
+    environment:
+      KEYCLOAK_ADMIN: admin
+      KEYCLOAK_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:?Set KEYCLOAK_ADMIN_PASSWORD for Docker Compose}
+      KC_DB: postgres
+      KC_DB_URL: jdbc:postgresql://postgres:5432/keycloak
+      KC_DB_USERNAME: postgres
+      KC_DB_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD for Docker Compose}
+    ports:
+      - "8081:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - retail-network
+
+  # pgAdmin (Database management)
+  pgadmin:
+    image: dpage/pgadmin4:latest
+    container_name: retail-platform-pgadmin
+    restart: unless-stopped
+    environment:
+      PGADMIN_DEFAULT_EMAIL: admin@example.com
+      PGADMIN_DEFAULT_PASSWORD: ${PGADMIN_DEFAULT_PASSWORD:?Set PGADMIN_DEFAULT_PASSWORD for Docker Compose}
+      PGADMIN_CONFIG_SERVER_MODE: "False"
+    ports:
+      - "5050:80"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - retail-network
+
+  # Spring Boot backend
+  backend:
+    build:
+      context: ../../backend/retail-platform
+      dockerfile: ../../infrastructure/docker/backend/Dockerfile
+    container_name: retail-platform-backend
+    restart: unless-stopped
+    environment:
+      SPRING_PROFILES_ACTIVE: local
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/retail_platform
+      SPRING_DATASOURCE_USERNAME: ${SPRING_DATASOURCE_USERNAME:-retail_app_user}
+      SPRING_DATASOURCE_PASSWORD: ${SPRING_DATASOURCE_PASSWORD:?Set SPRING_DATASOURCE_PASSWORD for Docker Compose}
+      SPRING_REDIS_HOST: redis
+      SPRING_REDIS_PASSWORD: ${REDIS_PASSWORD:?Set REDIS_PASSWORD for Docker Compose}
+      SPRING_RABBITMQ_HOST: rabbitmq
+      SPRING_RABBITMQ_USERNAME: ${RABBITMQ_DEFAULT_USER:?Set RABBITMQ_DEFAULT_USER for Docker Compose}
+      SPRING_RABBITMQ_PASSWORD: ${RABBITMQ_DEFAULT_PASS:?Set RABBITMQ_DEFAULT_PASS for Docker Compose}
+      # Native IAM (primary authentication)
+      APP_AUTH_NATIVE_ENABLED: "true"
+      APP_AUTH_NATIVE_JWT_SECRET: ${APP_AUTH_NATIVE_JWT_SECRET:?Set APP_AUTH_NATIVE_JWT_SECRET for Docker Compose (min 32 chars)}
+      # Keycloak (optional - only used if keycloak profile is active)
+      APP_AUTH_KEYCLOAK_ENABLED: ${APP_AUTH_KEYCLOAK_ENABLED:-false}
+      KEYCLOAK_AUTH_SERVER_URL: http://keycloak:8080
+      KEYCLOAK_ADMIN_USERNAME: admin
+      KEYCLOAK_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:?Set KEYCLOAK_ADMIN_PASSWORD for Docker Compose}
+      APP_BOOTSTRAP_ENABLED: "true"
+      APP_CORS_ALLOWED_ORIGINS: http://localhost:3000,http://localhost:3001
+      APP_JWT_SECRET: ${APP_JWT_SECRET:?Set APP_JWT_SECRET for Docker Compose}
+      RETAIL_PLATFORM_API_KEY: ${RETAIL_PLATFORM_API_KEY:?Set RETAIL_PLATFORM_API_KEY for Docker Compose}
+    ports:
+      - "8080:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - retail-network
+
+  # Corporate website (Next.js)
+  frontend:
+    build:
+      context: ../../frontend/corporate-website
+      dockerfile: ../../infrastructure/docker/frontend/Dockerfile
+    container_name: retail-platform-frontend
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      NEXT_PUBLIC_API_URL: http://localhost:8080/api
+      NEXT_PUBLIC_KEYCLOAK_URL: http://localhost:8081
+      NEXT_PUBLIC_KEYCLOAK_REALM: retail-platform
+      NEXT_PUBLIC_KEYCLOAK_CORPORATE_CLIENT_ID: corporate-website
+      NEXT_PUBLIC_SITE_URL: http://localhost:3001
+      CMS_PREVIEW_SECRET: ${CMS_PREVIEW_SECRET:?Set CMS_PREVIEW_SECRET for Docker Compose}
+    ports:
+      - "3001:3000"
+    depends_on:
+      - backend
+    networks:
+      - retail-network
+
+  # Python AI intelligence service
+  ai-service:
+    build:
+      context: ../../ai-service/app
+      dockerfile: Dockerfile
+    container_name: retail-platform-ai
+    restart: unless-stopped
+    environment:
+      ENVIRONMENT: development
+      DATABASE_URL: postgresql+asyncpg://${SPRING_DATASOURCE_USERNAME:-retail_app_user}:${SPRING_DATASOURCE_PASSWORD}@postgres:5432/retail_platform
+      REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379/0
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      RETAIL_PLATFORM_API_URL: http://backend:8080/api
+      RETAIL_PLATFORM_API_KEY: ${RETAIL_PLATFORM_API_KEY:?Set RETAIL_PLATFORM_API_KEY for Docker Compose}
+    ports:
+      - "8001:8001"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - retail-network
+
+networks:
+  retail-network:
+    driver: bridge
+
+volumes:
+  pg_data:
+    driver: local
+  redis_data:
+    driver: local
+  minio_data:
+    driver: local

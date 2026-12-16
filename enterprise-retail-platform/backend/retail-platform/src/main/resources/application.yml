@@ -1,0 +1,254 @@
+spring:
+  application:
+    name: retail-platform
+
+  config:
+    import: optional:file:.env[.properties]
+
+  profiles:
+    active: ${SPRING_PROFILES_ACTIVE:local}
+
+  # Database Configuration
+  datasource:
+    url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:5435/retail_platform}
+    username: ${SPRING_DATASOURCE_USERNAME:retail_app_user}
+    password: ${SPRING_DATASOURCE_PASSWORD:16d3030ca9beea68b2389f0fd70f1ef7da4446581d240af1e22aae184d16749e}
+    hikari:
+      maximum-pool-size: ${SPRING_DATASOURCE_POOL_SIZE:20}
+      minimum-idle: 5
+      idle-timeout: 300000
+      connection-timeout: 20000
+      leak-detection-threshold: 60000
+
+  jpa:
+    hibernate:
+      ddl-auto: validate
+    properties:
+      hibernate:
+        dialect: org.hibernate.dialect.PostgreSQLDialect
+        format_sql: true
+        use_sql_comments: true
+        jdbc:
+          time_zone: UTC
+        default_batch_fetch_size: 20
+    open-in-view: false
+
+  # Flyway Migration
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+    baseline-on-migrate: true
+    baseline-version: 0
+    baseline-description: "Initial baseline"
+    out-of-order: true
+    validate-on-migrate: true
+
+  # Redis Configuration
+  data:
+    redis:
+      repositories:
+        enabled: false
+      host: ${SPRING_REDIS_HOST:localhost}
+      port: ${SPRING_REDIS_PORT:6379}
+      password: ${SPRING_REDIS_PASSWORD:?Set SPRING_REDIS_PASSWORD}
+      database: 0
+      timeout: 5000ms
+      lettuce:
+        pool:
+          max-active: 20
+          max-idle: 10
+          min-idle: 5
+
+  # RabbitMQ Configuration
+  rabbitmq:
+    host: ${SPRING_RABBITMQ_HOST:localhost}
+    port: ${SPRING_RABBITMQ_PORT:5672}
+    username: ${SPRING_RABBITMQ_USERNAME:?Set SPRING_RABBITMQ_USERNAME}
+    password: ${SPRING_RABBITMQ_PASSWORD:?Set SPRING_RABBITMQ_PASSWORD}
+    virtual-host: /
+    publisher-confirm-type: correlated
+    publisher-returns: true
+    listener:
+      simple:
+        acknowledge-mode: manual
+        concurrency: 5
+        max-concurrency: 20
+        prefetch: 10
+
+  # Cache Configuration
+  cache:
+    type: redis
+    redis:
+      time-to-live: 3600000
+      cache-null-values: false
+      use-key-prefix: true
+      key-prefix: "retail:cache:"
+
+  # Security / OAuth2
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          jwk-set-uri: ${SPRING_SECURITY_OAUTH2_JWK_SET_URI:http://localhost:8081/realms/retail-platform/protocol/openid-connect/certs}
+
+  # Servlet / Multipart
+  servlet:
+    multipart:
+      max-file-size: 50MB
+      max-request-size: 50MB
+
+  # Jackson
+  jackson:
+    serialization:
+      write-dates-as-timestamps: false
+    deserialization:
+      fail-on-unknown-properties: false
+    property-naming-strategy: LOWER_CAMEL_CASE
+
+  # Web
+  web:
+    resources:
+      cache:
+        period: 3600
+
+# Server Configuration
+server:
+  port: ${SERVER_PORT:8080}
+  address: 127.0.0.1
+  servlet:
+    context-path: /
+    session:
+      timeout: 30m
+  compression:
+    enabled: true
+    mime-types: application/json,application/xml,text/html,text/xml,text/plain,application/javascript,text/css
+  forward-headers-strategy: native
+  error:
+    include-stacktrace: never
+    include-message: always
+
+# Actuator & Monitoring
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics,prometheus
+      base-path: /actuator
+  endpoint:
+    health:
+      show-details: when-authorized
+      probes:
+        enabled: true
+    prometheus:
+      enabled: true
+  metrics:
+    export:
+      prometheus:
+        enabled: true
+    tags:
+      application: ${spring.application.name}
+      environment: ${SPRING_PROFILES_ACTIVE:local}
+  tracing:
+    sampling:
+      probability: 1.0
+
+# Logging
+logging:
+  level:
+    com.retail.platform: INFO
+    org.springframework.security: INFO
+    org.hibernate.SQL: INFO
+    org.hibernate.type.descriptor.sql.BasicBinder: WARN
+    org.flywaydb: INFO
+  pattern:
+    console: "%d{yyyy-MM-dd HH:mm:ss.SSS} [%thread] %-5level %logger{36} - %msg%n"
+    file: "%d{yyyy-MM-dd HH:mm:ss.SSS} [%thread] %-5level %logger{36} - %msg%n"
+  file:
+    name: logs/retail-platform.log
+    max-size: 100MB
+    max-history: 30
+
+# Custom Application Properties
+app:
+  # Local/dev data bootstrap (tenant, stores, roles). Never enable in production.
+  bootstrap:
+    enabled: ${APP_BOOTSTRAP_ENABLED:false}
+
+  # Tenant Configuration
+  tenant:
+    header-name: X-Tenant-ID
+    default-tenant: system
+    resolve-from-header: true
+
+  # Authentication
+  auth:
+    registration:
+      enabled: ${APP_AUTH_REGISTRATION_ENABLED:false}
+
+  # Security
+  security:
+    jwt:
+      secret: ${APP_JWT_SECRET:}
+      expiration: 3600000
+      refresh-expiration: 604800000
+    cors:
+      allowed-origins: ${APP_CORS_ALLOWED_ORIGINS:http://localhost:3000,http://localhost:3001}
+      allowed-methods: GET,POST,PUT,PATCH,DELETE,OPTIONS
+      allowed-headers: "*"
+      allow-credentials: true
+      max-age: 3600
+
+  # AI Configuration
+  ai:
+    openai:
+      api-key: ${OPENAI_API_KEY:}
+      model: gpt-4o
+      embedding-model: text-embedding-3-small
+      max-tokens: 4096
+      temperature: 0.1
+    vector-store:
+      dimensions: 1536
+      index-type: hnsw
+      lists: 100
+
+  # Document Storage
+  storage:
+    type: s3
+    s3:
+      endpoint: ${AWS_S3_ENDPOINT:http://localhost:9000}
+      region: ${AWS_S3_REGION:us-east-1}
+      bucket: ${AWS_S3_BUCKET:retail-platform-docs}
+      access-key: ${AWS_S3_ACCESS_KEY:minioadmin}
+      secret-key: ${AWS_S3_SECRET_KEY:minioadmin}
+      path-style-access: true
+
+  # File Upload
+  upload:
+    max-size: 52428800
+    allowed-types: application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,image/jpeg,image/png,text/csv,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet
+
+  # Pagination
+  pagination:
+    default-page-size: 20
+    max-page-size: 100
+
+  # Integration
+  integration:
+    sync:
+      batch-size: 100
+      retry-attempts: 3
+      retry-delay: 5000
+
+# OpenAPI / Swagger
+springdoc:
+  api-docs:
+    path: /v3/api-docs
+    enabled: true
+  swagger-ui:
+    path: /swagger-ui.html
+    enabled: true
+    operations-sorter: method
+    tags-sorter: alpha
+  packages-to-scan: com.retail.platform
+  default-produces-media-type: application/json
+  default-consumes-media-type: application/json

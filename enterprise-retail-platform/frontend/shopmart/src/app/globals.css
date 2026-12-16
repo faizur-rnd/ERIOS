@@ -1,0 +1,248 @@
+@import "../../../shared/design-system/shopmart/index.css";
+@import "../../../shared/design-system/shared/typography.css";
+@import "../../../shared/design-system/shared/spacing.css";
+@import "../../../shared/design-system/shared/radius.css";
+@import "../../../shared/design-system/shared/accessibility.css";
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  * {
+    @apply border-border;
+  }
+  body {
+    @apply bg-background text-foreground;
+    font-feature-settings: "rlig" 1, "calt" 1;
+  }
+}
+
+/* RTL-specific fixes for Arabic text */
+[dir="rtl"] {
+  /* Ensure proper text alignment for RTL */
+  .text-left {
+    text-align: right;
+  }
+  .text-right {
+    text-align: left;
+  }
+  /* Fix margin/padding flips in RTL */
+  .ml-auto {
+    margin-left: 0;
+    margin-right: auto;
+  }
+  .mr-auto {
+    margin-right: 0;
+    margin-left: auto;
+  }
+  .ml-2 {
+    margin-left: 0;
+    margin-right: 0.5rem;
+  }
+  .mr-2 {
+    margin-right: 0;
+    margin-left: 0.5rem;
+  }
+  .ml-3 {
+    margin-left: 0;
+    margin-right: 0.75rem;
+  }
+  .mr-3 {
+    margin-right: 0;
+    margin-left: 0.75rem;
+  }
+  .ml-4 {
+    margin-left: 0;
+    margin-right: 1rem;
+  }
+  .mr-4 {
+    margin-right: 0;
+    margin-left: 1rem;
+  }
+  /* Fix flexbox direction in RTL */
+  .flex-row {
+    flex-direction: row-reverse;
+  }
+  /* Ensure navigation items don't overflow */
+  nav {
+    overflow-x: hidden;
+  }
+  nav ul {
+    flex-wrap: nowrap;
+  }
+  /* Fix text overflow */
+  * {
+    overflow-wrap: break-word;
+    word-break: break-word;
+  }
+}
+
+@layer utilities {
+  .text-balance {
+    text-wrap: balance;
+  }
+
+  /* ShopMart Semantic Utility Classes */
+  .bg-shop-app {
+    background-color: var(--shop-background);
+  }
+  .bg-shop-surface {
+    background-color: var(--shop-surface);
+  }
+  .bg-shop-secondary-surface {
+    background-color: var(--shop-secondary-surface);
+  }
+  .bg-shop-elevated {
+    background-color: var(--shop-elevated);
+  }
+  .text-shop-heading {
+    color: var(--shop-heading);
+  }
+  .text-shop-body {
+    color: var(--shop-body);
+  }
+  .text-shop-muted {
+    color: var(--shop-muted);
+  }
+  .border-shop-default {
+    border-color: var(--shop-border);
+  }
+  .bg-shop-brand-primary {
+    background-color: var(--shop-primary);
+  }
+  .text-shop-brand-primary {
+    color: var(--shop-primary);
+  }
+  .bg-shop-brand-primary-hover {
+    background-color: var(--shop-primary-hover);
+  }
+  .bg-shop-brand-primary-active {
+    background-color: var(--shop-primary-active);
+  }
+  .bg-shop-brand-secondary {
+    background-color: var(--shop-secondary);
+  }
+  .text-shop-brand-secondary {
+    color: var(--shop-secondary);
+  }
+  .bg-shop-brand-tangerine {
+    background-color: var(--shop-tangerine);
+  }
+  .text-shop-brand-tangerine {
+    color: var(--shop-tangerine);
+  }
+  .bg-shop-brand-sunshine {
+    background-color: var(--shop-sunshine);
+  }
+  .bg-shop-brand-leaf {
+    background-color: var(--shop-leaf);
+  }
+  .bg-shop-brand-berry {
+    background-color: var(--shop-berry);
+  }
+  .bg-shop-success {
+    background-color: var(--shop-success);
+  }
+  .text-shop-success {
+    color: var(--shop-success);
+  }
+
+  /* Category colors */
+  .bg-category-fashion {
+    background-color: var(--category-fashion);
+  }
+  .text-category-fashion {
+    color: var(--category-fashion);
+  }
+  .bg-category-electronics {
+    background-color: var(--category-electronics);
+  }
+  .text-category-electronics {
+    color: var(--category-electronics);
+  }
+  .bg-category-home {
+    background-color: var(--category-home);
+  }
+  .text-category-home {
+    color: var(--category-home);
+  }
+  .bg-category-lifestyle {
+    background-color: var(--category-lifestyle);
+  }
+  .text-category-lifestyle {
+    color: var(--category-lifestyle);
+  }
+  .bg-category-specialty {
+    background-color: var(--category-specialty);
+  }
+  .text-category-specialty {
+    color: var(--category-specialty);
+  }
+  .bg-category-beauty {
+    background-color: var(--category-beauty);
+  }
+  .text-category-beauty {
+    color: var(--category-beauty);
+  }
+
+  /* Promotion colors */
+  .bg-promo-sale {
+    background-color: var(--promo-sale);
+  }
+  .text-promo-sale {
+    color: var(--promo-sale);
+  }
+  .bg-promo-limited {
+    background-color: var(--promo-limited);
+  }
+  .bg-promo-discount {
+    background-color: var(--promo-discount);
+  }
+  .bg-promo-delivery {
+    background-color: var(--promo-delivery);
+  }
+  .bg-promo-new {
+    background-color: var(--promo-new);
+  }
+  .bg-promo-bestseller {
+    background-color: var(--promo-bestseller);
+  }
+
+  /* Dark mode semantic classes */
+  .dark .bg-shop-app {
+    background-color: var(--shop-background);
+  }
+  .dark .bg-shop-surface {
+    background-color: var(--shop-surface);
+  }
+  .dark .bg-shop-elevated {
+    background-color: var(--shop-elevated);
+  }
+  .dark .text-shop-heading {
+    color: var(--shop-heading);
+  }
+  .dark .text-shop-body {
+    color: var(--shop-body);
+  }
+  .dark .text-shop-muted {
+    color: var(--shop-muted);
+  }
+  .dark .border-shop-default {
+    border-color: var(--shop-border);
+  }
+  .dark .bg-shop-brand-primary {
+    background-color: var(--shop-primary);
+  }
+  .dark .text-shop-brand-primary {
+    color: var(--shop-primary);
+  }
+  .dark .bg-shop-brand-secondary {
+    background-color: var(--shop-secondary);
+  }
+  .dark .bg-shop-brand-tangerine {
+    background-color: var(--shop-tangerine);
+  }
+  .dark .bg-shop-success {
+    background-color: var(--shop-success);
+  }
+}

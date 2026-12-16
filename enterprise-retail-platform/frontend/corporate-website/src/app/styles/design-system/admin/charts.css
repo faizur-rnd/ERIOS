@@ -1,0 +1,18 @@
+[data-theme="admin"] {
+  --admin-chart-revenue: #c76b50;
+  --admin-chart-orders: #66866a;
+  --admin-chart-customers: #80658f;
+  --admin-chart-inventory: #d99a32;
+  --admin-chart-returns: #b96879;
+  --admin-chart-traffic: #697586;
+  --admin-chart-profit: #899052;
+}
+[data-theme="admin"][data-mode="dark"] {
+  --admin-chart-revenue: #d98d74;
+  --admin-chart-orders: #83a98a;
+  --admin-chart-customers: #b59bc6;
+  --admin-chart-inventory: #edb85c;
+  --admin-chart-returns: #d28da0;
+  --admin-chart-traffic: #91a0b2;
+  --admin-chart-profit: #adb578;
+}

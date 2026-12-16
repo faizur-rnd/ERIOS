@@ -1,0 +1,40 @@
+Copyright (c) 2026. Enterprise Retail Intelligence Platform.
+All rights reserved.
+
+PROPRIETARY SOFTWARE LICENSE
+
+This repository and all associated software, documentation, and data files
+(collectively, the "Software") are the confidential and proprietary property
+of the copyright holder identified above.
+
+1. GRANT
+   Subject to the terms of this Agreement, the copyright holder grants you a
+   limited, non-exclusive, non-transferable, revocable license to access and
+   use the Software solely for internal evaluation, development, and testing
+   purposes.
+
+2. RESTRICTIONS
+   Except as expressly permitted in writing by the copyright holder, you
+   shall not:
+   a) copy, modify, adapt, translate, or create derivative works of the
+      Software;
+   b) rent, lease, lend, sell, sublicense, or otherwise transfer the
+      Software;
+   c) reverse engineer, decompile, or disassemble the Software;
+   d) remove or alter any proprietary notices or labels on the Software;
+   e) use the Software to provide services to third parties on a
+      standalone or embedded basis.
+
+3. NO WARRANTY
+   THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS
+   OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+   MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE, AND
+   NONINFRINGEMENT. IN NO EVENT SHALL THE COPYRIGHT HOLDER BE LIABLE FOR ANY
+   CLAIM, DAMAGES, OR OTHER LIABILITY ARISING FROM, OUT OF, OR IN
+   CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+   SOFTWARE.
+
+4. TERMINATION
+   This license terminates automatically if you breach any of its terms.
+   Upon termination, you must cease all use of the Software and destroy
+   all copies in your possession.

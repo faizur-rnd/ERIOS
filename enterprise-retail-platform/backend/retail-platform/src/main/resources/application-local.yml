@@ -1,0 +1,61 @@
+# Local profile overrides (active by default)
+spring:
+  cache:
+    type: ${SPRING_CACHE_TYPE:simple}
+  rabbitmq:
+    listener:
+      simple:
+        auto-startup: ${SPRING_RABBITMQ_AUTO_STARTUP:false}
+
+app:
+  bootstrap:
+    enabled: ${APP_BOOTSTRAP_ENABLED:true}
+  auth:
+    dev-fallback:
+      enabled: ${APP_AUTH_DEV_FALLBACK_ENABLED:false}
+      username: ${APP_AUTH_DEV_USERNAME:admin}
+      password: ${APP_AUTH_DEV_PASSWORD:admin}
+    native:
+      enabled: ${APP_AUTH_NATIVE_ENABLED:false}
+      jwt-secret: ${APP_AUTH_NATIVE_JWT_SECRET:cd0f0159c5d039effa9d1e15baa0dd990d75705a3a92e8d06fa11b8dc227c5aa}
+    keycloak:
+      enabled: ${APP_AUTH_KEYCLOAK_ENABLED:false}
+
+# reCAPTCHA (using test keys for local development)
+recaptcha:
+  site:
+    key: 6LeIxAcTAAAAAJcZVRqyHh71UMIEGNQ_MXjiZKhI
+  secret:
+    key: 6LeIxAcTAAAAAGG-vFI1TnRWxMZNFu0JWe3Er9i
+
+# Email configuration (defaults for local development)
+email:
+  from:
+    address: noreply@retail-platform.local
+    name: Retail Platform
+
+# SendGrid (defaults for local development)
+sendgrid:
+  api:
+    url: https://api.sendgrid.com/v3
+    key: 
+
+# Storage (defaults for local development)
+storage:
+  s3:
+    bucket: retail-platform-local
+    region: us-east-1
+    access-key: dummy-access-key
+    secret-key: dummy-secret-key
+    endpoint: http://localhost:9000
+
+# CMS configuration
+cms:
+  preview:
+    secret: cms-preview-secret-local
+
+# API Key
+retail:
+  platform:
+    api:
+      key: dummy-api-key-for-local-development

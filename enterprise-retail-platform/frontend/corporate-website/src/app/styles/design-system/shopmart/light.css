@@ -1,0 +1,10 @@
+[data-theme="shopmart"][data-mode="light"],
+[data-theme="shopmart"]:not([data-mode="dark"]) {
+  --shopmart-background: #fff9f5;
+  --shopmart-surface: #ffffff;
+  --shopmart-secondary-surface: #f7f0eb;
+  --shopmart-heading: #282321;
+  --shopmart-body: #655c57;
+  --shopmart-muted: #91857e;
+  --shopmart-border: #eae0da;
+}

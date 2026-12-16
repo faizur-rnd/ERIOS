@@ -1,0 +1,191 @@
+:root {
+  --font-sans: var(--font-manrope, var(--font-inter, var(--font-ibm-plex-sans, "Segoe UI"))), system-ui, sans-serif;
+  --font-display: var(--font-manrope, var(--font-inter, var(--font-ibm-plex-sans, "Segoe UI"))), system-ui, sans-serif;
+  --font-arabic: var(--font-noto-naskh-arabic), var(--font-manrope, var(--font-inter, var(--font-ibm-plex-sans, system-ui))), system-ui, sans-serif;
+  --font-mono: var(--font-jetbrains-mono), ui-monospace, SFMono-Regular, monospace;
+
+  /* Responsive Typography Scale (Desktop & Mobile) */
+  --text-hero: clamp(2.125rem, 1.5rem + 2.5vw, 4rem);          /* 34px -> 64px */
+  --text-page-title: clamp(2rem, 1.5rem + 1.6vw, 3.25rem);     /* 32px -> 52px */
+  --text-section: clamp(1.75rem, 1.4rem + 1.1vw, 2.625rem);    /* 28px -> 42px */
+  --text-subheading: clamp(1.25rem, 1.15rem + 0.35vw, 1.625rem);/* 20px -> 26px */
+  --text-body: clamp(1.0625rem, 1.04rem + 0.1vw, 1.125rem);    /* 17px -> 18px */
+  --text-nav: 1rem;                                            /* 16px */
+  --text-button: 1rem;                                         /* 16px */
+  --text-label: clamp(0.9375rem, 0.91rem + 0.08vw, 1rem);      /* 15px -> 16px */
+  --text-small: 0.875rem;                                      /* 14px */
+  --text-caption: 0.875rem;                                    /* 14px */
+
+  /* Line Heights */
+  --leading-body: 1.8;
+  --leading-heading: 1.45;
+  --leading-nav: 1.5;
+
+  /* Weights */
+  --weight-regular: 400;
+  --weight-medium: 500;
+  --weight-semibold: 600;
+  --weight-bold: 700;
+
+  /* Tracking & Reading Measure */
+  --tracking-arabic: 0;
+  --prose-max-width: 68ch;
+}
+
+/* Global Arabic & RTL Readability Rules */
+[lang="ar"],
+[dir="rtl"] {
+  font-family: var(--font-arabic);
+  direction: rtl;
+  text-align: right;
+  line-height: var(--leading-body);
+  letter-spacing: 0;
+  font-feature-settings: "rlig" 1, "calt" 1, "salt" 1, "dist" 1;
+  font-variant-ligatures: common-ligatures;
+  text-rendering: optimizeLegibility;
+}
+
+[lang="ar"] *:not(code):not(pre):not([dir="ltr"]),
+[dir="rtl"] *:not(code):not(pre):not([dir="ltr"]) {
+  letter-spacing: 0 !important;
+}
+
+/* Arabic script occupies more visual area and strokes read lighter than Latin.
+   These overrides keep EN/AR visually balanced: slightly smaller sizes,
+   heavier body weight, and more generous heading line-height. */
+[lang="ar"],
+[dir="rtl"] {
+  --text-body: clamp(1rem, 0.98rem + 0.1vw, 1.06rem);
+  --text-nav: 0.95rem;
+  --text-label: clamp(0.9rem, 0.88rem + 0.08vw, 0.95rem);
+  --text-small: 0.85rem;
+  --text-caption: 0.85rem;
+  font-weight: 500;
+}
+
+[lang="ar"] h1,
+[lang="ar"] h2,
+[dir="rtl"] h1,
+[dir="rtl"] h2 {
+  line-height: 1.55;
+  font-weight: 700;
+  color: var(--foreground);
+}
+
+[lang="ar"] h3,
+[lang="ar"] h4,
+[dir="rtl"] h3,
+[dir="rtl"] h4 {
+  line-height: 1.5;
+  font-weight: 600;
+}
+
+[lang="ar"] p,
+[lang="ar"] li,
+[dir="rtl"] p,
+[dir="rtl"] li {
+  line-height: 1.8;
+  color: var(--foreground);
+}
+
+[lang="ar"] p + p,
+[dir="rtl"] p + p {
+  margin-top: 1em;
+}
+
+[lang="ar"] input::placeholder,
+[lang="ar"] textarea::placeholder,
+[dir="rtl"] input::placeholder,
+[dir="rtl"] textarea::placeholder {
+  font-family: var(--font-arabic);
+  letter-spacing: 0;
+}
+
+/* Higher-contrast Arabic secondary/muted text */
+[lang="ar"] .text-muted-foreground,
+[dir="rtl"] .text-muted-foreground {
+  color: color-mix(in srgb, var(--foreground) 75%, transparent);
+}
+
+/* Semantic Typography Utility Classes */
+.typo-hero {
+  font-size: var(--text-hero);
+  line-height: var(--leading-heading);
+  font-weight: 700;
+}
+
+.typo-page-title {
+  font-size: var(--text-page-title);
+  line-height: var(--leading-heading);
+  font-weight: 700;
+}
+
+.typo-section {
+  font-size: var(--text-section);
+  line-height: var(--leading-heading);
+  font-weight: 700;
+}
+
+.typo-subheading {
+  font-size: var(--text-subheading);
+  line-height: var(--leading-heading);
+  font-weight: 600;
+}
+
+.typo-body {
+  font-size: var(--text-body);
+  line-height: var(--leading-body);
+  font-weight: 400;
+}
+
+.typo-nav {
+  font-size: var(--text-nav);
+  line-height: var(--leading-nav);
+  font-weight: 500;
+}
+
+.typo-button {
+  font-size: var(--text-button);
+  line-height: 1.5;
+  font-weight: 600;
+}
+
+.typo-label {
+  font-size: var(--text-label);
+  line-height: 1.5;
+  font-weight: 500;
+}
+
+.typo-small {
+  font-size: var(--text-small);
+  line-height: 1.5;
+  font-weight: 500;
+}
+
+.typo-caption {
+  font-size: var(--text-caption);
+  line-height: 1.5;
+  font-weight: 400;
+}
+
+.typo-prose {
+  max-width: var(--prose-max-width);
+}
+
+/* Arabic weight compensation: Latin 400 reads as medium in Arabic script */
+[lang="ar"] .typo-body,
+[dir="rtl"] .typo-body,
+[lang="ar"] .typo-caption,
+[dir="rtl"] .typo-caption {
+  font-weight: 500; /* Bumped from 400 -> 500 (+100) */
+}
+
+[lang="ar"] .typo-hero,
+[lang="ar"] .typo-section,
+[dir="rtl"] h1, [dir="rtl"] h2 {
+  line-height: 1.65; /* Increased from 1.45 -> 1.65 (+0.2) */
+}
+
+[lang="ar"] body {
+  font-size: 0.95em; /* Reduced to ~0.95x of Latin */
+}

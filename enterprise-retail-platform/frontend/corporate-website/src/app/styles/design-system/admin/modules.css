@@ -1,0 +1,11 @@
+[data-theme="admin"] {
+  --admin-module-dashboard: #343a40;
+  --admin-module-products: #899052;
+  --admin-module-orders: #c76b50;
+  --admin-module-customers: #80658f;
+  --admin-module-inventory: #66866a;
+  --admin-module-finance: #d99a32;
+  --admin-module-analytics: #697586;
+  --admin-module-marketing: #b96879;
+  --admin-module-settings: #a49a8c;
+}

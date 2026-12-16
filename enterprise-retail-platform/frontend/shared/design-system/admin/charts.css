@@ -1,0 +1,3 @@
+[data-theme="admin"] { --chart-revenue:#C76B50; --chart-orders:#66866A; --chart-customers:#80658F; --chart-inventory:#D99A32; --chart-returns:#B96879; --chart-traffic:#697586; --chart-profit:#899052; }
+[data-theme="admin"].dark { --chart-revenue:#E08A70; --chart-orders:#88AD8C; --chart-customers:#B59BC6; --chart-inventory:#F0B84D; --chart-returns:#D88C9B; --chart-traffic:#98A7BA; --chart-profit:#ADB579; }
+

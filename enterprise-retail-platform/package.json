@@ -1,0 +1,27 @@
+{
+  "name": "enterprise-retail-platform",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Multi-tenant enterprise retail intelligence platform",
+  "license": "UNLICENSED",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "dev:corporate": "npm --prefix frontend/corporate-website run dev",
+    "dev:shopmart": "npm --prefix frontend/shopmart run dev",
+    "install:all": "npm --prefix frontend/corporate-website ci && npm --prefix frontend/shopmart ci && npm --prefix frontend/shared ci && npm --prefix tests/e2e ci",
+    "lint": "npm --prefix frontend/corporate-website run lint && npm --prefix frontend/shopmart run lint",
+    "type-check": "npm --prefix frontend/corporate-website run type-check && npm --prefix frontend/shopmart run type-check",
+    "test": "npm --prefix frontend/corporate-website run test",
+    "build": "npm --prefix frontend/shared run build && npm --prefix frontend/corporate-website run build && npm --prefix frontend/shopmart run build",
+    "format": "prettier --write \"**/*.{ts,tsx,js,jsx,json,md,css}\"",
+    "format:check": "prettier --check \"**/*.{ts,tsx,js,jsx,json,md,css}\"",
+    "backend:test": "mvn -B test -f backend/retail-platform/pom.xml",
+    "ai:test": "python -m pytest ai-service/app",
+    "e2e": "npm --prefix tests/e2e run test"
+  },
+  "devDependencies": {
+    "prettier": "^3.3.0"
+  }
+}

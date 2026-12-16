@@ -1,0 +1,177 @@
+{
+  "realm": "retail-platform",
+  "displayName": "Enterprise Retail Platform",
+  "enabled": true,
+  "sslRequired": "external",
+  "registrationAllowed": false,
+  "loginWithEmailAllowed": true,
+  "duplicateEmailsAllowed": false,
+  "revokeRefreshToken": true,
+  "refreshTokenMaxReuse": 0,
+  "roles": {
+    "realm": [
+      { "name": "PLATFORM_SUPER_ADMIN", "description": "Platform super administrator" },
+      { "name": "PLATFORM_AUDITOR", "description": "Platform auditor" },
+      { "name": "CORPORATE_ADMIN", "description": "Corporate administrator" },
+      { "name": "GROUP_ADMIN", "description": "Group administrator" },
+      { "name": "TENANT_ADMIN", "description": "Tenant administrator" },
+      { "name": "COUNTRY_MANAGER", "description": "Country manager" },
+      { "name": "REGIONAL_MANAGER", "description": "Regional manager" },
+      { "name": "STORE_MANAGER", "description": "Store manager" },
+      { "name": "STORE_OWNER", "description": "Store owner" },
+      { "name": "STORE_EMPLOYEE", "description": "Store employee" },
+      { "name": "STAFF", "description": "Staff member" },
+      { "name": "CORPORATE_STAFF", "description": "Corporate portal staff member" },
+      { "name": "CUSTOMER", "description": "Customer account user" },
+      { "name": "VIEWER", "description": "Read-only viewer" },
+      { "name": "CMS_ADMIN", "description": "CMS administrator" },
+      { "name": "CMS_EDITOR", "description": "CMS content editor" },
+      { "name": "CMS_REVIEWER", "description": "CMS content reviewer" },
+      { "name": "CMS_PUBLISHER", "description": "CMS content publisher" },
+      { "name": "CMS_VIEWER", "description": "CMS read-only viewer" },
+      { "name": "BUSINESS_MANAGER", "description": "Business manager" },
+      { "name": "BRAND_MANAGER", "description": "Brand manager" },
+      { "name": "SUPER_ADMIN", "description": "Super admin" },
+      { "name": "ADMIN", "description": "Admin" },
+      { "name": "ANALYST", "description": "Analyst" }
+    ]
+  },
+  "clients": [
+    {
+      "clientId": "corporate-website",
+      "name": "Corporate Website",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": true,
+      "standardFlowEnabled": true,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false,
+      "rootUrl": "http://localhost:3001",
+      "redirectUris": [
+        "http://localhost:3001/auth/callback",
+        "https://gulfretail.ai/auth/callback",
+        "https://www.gulfretail.ai/auth/callback"
+      ],
+      "webOrigins": [
+        "http://localhost:3001",
+        "https://gulfretail.ai",
+        "https://www.gulfretail.ai"
+      ],
+      "defaultClientScopes": ["web-origins", "acr", "profile", "roles", "email"],
+      "optionalClientScopes": ["offline_access"],
+      "attributes": { "pkce.code.challenge.method": "S256" },
+      "post.logout.redirect.uris": "http://localhost:3001/##https://gulfretail.ai/##https://www.gulfretail.ai/"
+    },
+    {
+      "clientId": "retail-platform-backend",
+      "name": "Retail Platform Backend & Web",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": true,
+      "standardFlowEnabled": true,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": true,
+      "serviceAccountsEnabled": false,
+      "redirectUris": [
+        "http://localhost:3000/*",
+        "http://localhost:3001/*"
+      ],
+      "webOrigins": [
+        "+"
+      ],
+      "defaultClientScopes": [
+        "web-origins",
+        "acr",
+        "profile",
+        "roles",
+        "email"
+      ],
+      "attributes": {
+        "pkce.code.challenge.method": "S256"
+      }
+    }
+  ],
+  "users": [
+    {
+      "username": "admin@retail.local",
+      "email": "admin@retail.local",
+      "firstName": "Platform",
+      "lastName": "Admin",
+      "enabled": true,
+      "emailVerified": true,
+      "credentials": [
+        {
+          "type": "password",
+          "value": "48461b9403fdf83edf893739b105c60c1a58e602c2e8fb344553b6783eac80e0",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "PLATFORM_SUPER_ADMIN",
+        "TENANT_ADMIN",
+        "CMS_ADMIN"
+      ]
+    },
+    {
+      "username": "cmsadmin@retail.local",
+      "email": "cmsadmin@retail.local",
+      "firstName": "CMS",
+      "lastName": "Admin",
+      "enabled": true,
+      "emailVerified": true,
+      "credentials": [
+        {
+          "type": "password",
+          "value": "48461b9403fdf83edf893739b105c60c1a58e602c2e8fb344553b6783eac80e0",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "CMS_ADMIN",
+        "CMS_EDITOR",
+        "CMS_PUBLISHER",
+        "CMS_REVIEWER"
+      ]
+    },
+    {
+      "username": "manager@retail.local",
+      "email": "manager@retail.local",
+      "firstName": "Store",
+      "lastName": "Manager",
+      "enabled": true,
+      "emailVerified": true,
+      "credentials": [
+        {
+          "type": "password",
+          "value": "48461b9403fdf83edf893739b105c60c1a58e602c2e8fb344553b6783eac80e0",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "STORE_MANAGER",
+        "BUSINESS_MANAGER",
+        "BRAND_MANAGER"
+      ]
+    },
+    {
+      "username": "viewer@retail.local",
+      "email": "viewer@retail.local",
+      "firstName": "Read",
+      "lastName": "Viewer",
+      "enabled": true,
+      "emailVerified": true,
+      "credentials": [
+        {
+          "type": "password",
+          "value": "48461b9403fdf83edf893739b105c60c1a58e602c2e8fb344553b6783eac80e0",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "VIEWER",
+        "CMS_VIEWER"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,291 @@
+"""
+JWT Authentication module for AI Service
+Validates JWT tokens using Keycloak JWK Set URI and extracts tenant context
+"""
+from typing import Any, Dict, Optional
+
+import httpx
+import structlog
+from fastapi import Depends, HTTPException, status
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from jose import JWTError, jwt
+from jose import jwk as jose_jwk
+from pydantic import BaseModel
+
+from app.core.config import settings
+
+logger = structlog.get_logger(__name__)
+
+# Security scheme for Bearer token
+security = HTTPBearer(auto_error=False)
+
+
+class TokenData(BaseModel):
+    """Decoded JWT token data"""
+    sub: str
+    tenant_id: str
+    roles: list[str] = []
+    scopes: list[str] = []
+    exp: int
+    iat: int
+    iss: str
+    aud: str | list[str]
+
+
+class JWKSClient:
+    """Client for fetching and caching JWKS from Keycloak"""
+
+    def __init__(self, jwk_set_uri: str):
+        self.jwk_set_uri = jwk_set_uri
+        self._keys: Dict[str, Any] = {}
+        self._fetched = False
+
+    async def fetch_keys(self) -> Dict[str, Any]:
+        """Fetch JWKS from Keycloak"""
+        async with httpx.AsyncClient(timeout=10.0) as client:
+            response = await client.get(self.jwk_set_uri)
+            response.raise_for_status()
+            self._keys = response.json()
+            self._fetched = True
+            logger.info("jwks_fetched", uri=self.jwk_set_uri, key_count=len(self._keys.get("keys", [])))
+            return self._keys
+
+    def get_key(self, kid: str) -> Optional[Dict[str, Any]]:
+        """Get a specific key by key ID"""
+        if not self._fetched:
+            return None
+        for key in self._keys.get("keys", []):
+            if key.get("kid") == kid:
+                return key
+        return None
+
+    async def get_or_fetch_key(self, kid: str) -> Optional[Dict[str, Any]]:
+        """Get key, fetching JWKS if not cached"""
+        key = self.get_key(kid)
+        if key is None and not self._fetched:
+            await self.fetch_keys()
+            key = self.get_key(kid)
+        return key
+
+
+# Global JWKS client instance
+_jwks_client: Optional[JWKSClient] = None
+
+
+def get_jwks_client() -> JWKSClient:
+    """Get or create JWKS client"""
+    global _jwks_client
+    if _jwks_client is None:
+        jwk_set_uri = getattr(settings, "SPRING_SECURITY_OAUTH2_JWK_SET_URI", None)
+        if not jwk_set_uri:
+            # Fallback to Keycloak default
+            jwk_set_uri = "http://localhost:8081/realms/retail-platform/protocol/openid-connect/certs"
+        _jwks_client = JWKSClient(jwk_set_uri)
+    return _jwks_client
+
+
+async def decode_and_validate_token(
+    credentials: Optional[HTTPAuthorizationCredentials] = Depends(security),
+    jwks_client: JWKSClient = Depends(get_jwks_client),
+) -> TokenData:
+    """
+    Decode and validate JWT token using JWKS from Keycloak.
+    Extracts tenant_id and roles from token claims.
+    """
+    if credentials is None:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Authentication required",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    token = credentials.credentials
+
+    try:
+        # Get unverified header to find key ID
+        unverified_header = jwt.get_unverified_header(token)
+        kid = unverified_header.get("kid")
+
+        if not kid:
+            logger.warning("token_missing_kid")
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Invalid token: missing key ID",
+            )
+
+        # Get the signing key from JWKS
+        jwk = await jwks_client.get_or_fetch_key(kid)
+        if not jwk:
+            logger.warning("jwk_not_found", kid=kid)
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Invalid token: signing key not found",
+            )
+
+        # Convert JWK to PEM format for python-jose
+        # JWK format: {"kty": "RSA", "e": "AQAB", "n": "...", "kid": "..."}
+        public_key = jose_jwk.construct(jwk, algorithm="RS256").to_pem()
+
+        # Get issuer from settings or use Keycloak default
+        issuer = getattr(settings, "SPRING_SECURITY_OAUTH2_ISSUER_URI", None)
+        if not issuer:
+            # Extract issuer from JWK set URI
+            issuer = jwks_client.jwk_set_uri.replace("/protocol/openid-connect/certs", "")
+
+        # Decode and validate token
+        payload = jwt.decode(
+            token,
+            public_key,
+            algorithms=["RS256"],
+            audience="retail-platform",  # Expected audience
+            issuer=issuer,
+            options={
+                "verify_signature": True,
+                "verify_exp": True,
+                "verify_iat": True,
+                "verify_aud": True,
+                "verify_iss": True,
+            },
+        )
+
+        # Extract tenant_id from token claims
+        # Keycloak typically puts tenant in "tenant_id" or "org_id" claim
+        tenant_id = payload.get("tenant_id") or payload.get("org_id") or payload.get("organization_id")
+
+        if not tenant_id:
+            # Check if tenant is in a custom claim
+            for claim_key in ["tenant_id", "org_id", "organization_id", "x-tenant-id"]:
+                if claim_key in payload:
+                    tenant_id = payload[claim_key]
+                    break
+
+        if not tenant_id:
+            logger.warning("token_missing_tenant_id", payload_keys=list(payload.keys()))
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Invalid token: tenant_id claim not found",
+            )
+
+        # Extract roles from realm_access and resource_access
+        roles = []
+        if "realm_access" in payload and "roles" in payload["realm_access"]:
+            roles.extend(payload["realm_access"]["roles"])
+        if "resource_access" in payload:
+            for client_roles in payload["resource_access"].values():
+                if "roles" in client_roles:
+                    roles.extend(client_roles["roles"])
+
+        # Extract scopes from scope claim
+        scopes = []
+        if "scope" in payload:
+            scopes = payload["scope"].split() if isinstance(payload["scope"], str) else payload["scope"]
+
+        token_data = TokenData(
+            sub=payload.get("sub", ""),
+            tenant_id=tenant_id,
+            roles=roles,
+            scopes=scopes,
+            exp=payload.get("exp", 0),
+            iat=payload.get("iat", 0),
+            iss=payload.get("iss", ""),
+            aud=payload.get("aud", ""),
+        )
+
+        logger.debug("token_validated", tenant_id=tenant_id, sub=token_data.sub, roles=roles)
+        return token_data
+
+    except HTTPException:
+        raise
+    except JWTError as e:
+        logger.warning("token_validation_failed", error=str(e))
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail=f"Invalid token: {e!s}",
+        )
+    except httpx.HTTPError as e:
+        logger.error("jwks_fetch_failed", error=str(e))
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Authentication service unavailable",
+        )
+    except Exception as e:
+        logger.error("token_decode_error", error=str(e), exc_info=True)
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Token validation failed",
+        )
+
+
+async def get_current_tenant(
+    token_data: TokenData = Depends(decode_and_validate_token),
+) -> str:
+    """
+    FastAPI dependency to get the validated tenant_id from the JWT token.
+    This replaces the old pattern of accepting tenant_id from request body.
+    """
+    return token_data.tenant_id
+
+
+async def get_current_token_data(
+    token_data: TokenData = Depends(decode_and_validate_token),
+) -> TokenData:
+    """
+    FastAPI dependency to get the full validated token data.
+    Use when you need roles, scopes, or other claims.
+    """
+    return token_data
+
+
+async def get_current_user(
+    token_data: TokenData = Depends(get_current_token_data),
+) -> str:
+    """Return the authenticated subject for audit and user-scoped operations."""
+    return token_data.sub
+
+
+def require_role(required_role: str):
+    """Dependency factory to require a specific role"""
+    async def role_checker(token_data: TokenData = Depends(get_current_token_data)) -> TokenData:
+        if required_role not in token_data.roles:
+            logger.warning("role_required", required=required_role, actual=token_data.roles)
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail=f"Required role: {required_role}",
+            )
+        return token_data
+    return role_checker
+
+
+def require_scope(required_scope: str):
+    """Dependency factory to require a specific scope"""
+    async def scope_checker(token_data: TokenData = Depends(get_current_token_data)) -> TokenData:
+        if required_scope not in token_data.scopes:
+            logger.warning("scope_required", required=required_scope, actual=token_data.scopes)
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail=f"Required scope: {required_scope}",
+            )
+        return token_data
+    return scope_checker
+
+
+class TenantContext:
+    """Context manager for tenant-scoped operations"""
+
+    def __init__(self, tenant_id: str, token_data: TokenData):
+        self.tenant_id = tenant_id
+        self.token_data = token_data
+
+    def __enter__(self):
+        # Set tenant context for database operations (if using RLS)
+        # This would typically set a session variable in PostgreSQL
+        return self
+
+    def __exit__(self, exc_type, exc_val, exc_tb):
+        pass
+
+
+async def get_tenant_context(
+    token_data: TokenData = Depends(get_current_token_data),
+) -> TenantContext:
+    """Get tenant context for scoped operations"""
+    return TenantContext(token_data.tenant_id, token_data)

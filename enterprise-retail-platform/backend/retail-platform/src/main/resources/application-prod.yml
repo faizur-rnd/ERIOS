@@ -1,0 +1,22 @@
+spring:
+  datasource:
+    hikari:
+      minimum-idle: 5
+  cache:
+    type: redis
+  rabbitmq:
+    listener:
+      simple:
+        auto-startup: true
+
+server:
+  forward-headers-strategy: framework
+
+app:
+  bootstrap:
+    enabled: false
+  auth:
+    dev-fallback:
+      enabled: false
+    registration:
+      enabled: ${APP_AUTH_REGISTRATION_ENABLED:false}
