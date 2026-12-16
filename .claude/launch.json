@@ -1,0 +1,17 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "corporate-website-preview",
+      "runtimeExecutable": "cmd.exe",
+      "runtimeArgs": ["/c", "cd /d enterprise-retail-platform\\frontend\\corporate-website && npm run dev -- -p 3004"],
+      "port": 3004
+    },
+    {
+      "name": "web-app-preview",
+      "runtimeExecutable": "cmd.exe",
+      "runtimeArgs": ["/c", "cd /d enterprise-retail-platform\\frontend\\web-app && npm run dev -- -p 3005"],
+      "port": 3005
+    }
+  ]
+}
