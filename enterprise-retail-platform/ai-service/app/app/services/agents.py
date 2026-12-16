@@ -1,13 +1,18 @@
 """
 Agent Service using PostgreSQL persistence
 """
+import json
+import time
 import uuid
 from datetime import datetime
 from typing import Any, Dict, List, Optional
 
 import structlog
+from fastapi.responses import StreamingResponse
+from openai import AsyncOpenAI
 from sqlalchemy import select
 
+from app.core.config import settings
 from app.core.database import async_session_maker
 from app.models.agents import Agent as AgentModel
 from app.models.agents import AgentExecution as AgentExecutionModel
@@ -19,11 +24,12 @@ logger = structlog.get_logger()
 class AgentService:
     """Service for managing AI agents with PostgreSQL persistence"""
 
+    def __init__(self):
+        self.client = AsyncOpenAI(api_key=settings.OPENAI_API_KEY) if settings.OPENAI_API_KEY else None
+
     async def create_agent(self, config: Any) -> Dict[str, Any]:
         """Create a new agent"""
         async with async_session_maker() as db:
-            # Simplification: if config is SimpleNamespace or object with dict, convert it.
-            # config is already SimpleNamespace in routers.
             config_dict = vars(config) if not isinstance(config, dict) else config
 
             tenant_id = config_dict.get("tenant_id", "system")
@@ -48,7 +54,6 @@ class AgentService:
 
             logger.info("agent_created", agent_id=str(agent.id), name=agent.name, type=agent.type)
 
-            # Audit log: agent created
             await audit_service.log_event(
                 tenant_id=tenant_id,
                 user_id=user_id,
@@ -96,7 +101,7 @@ class AgentService:
 
             config_dict = vars(config) if not isinstance(config, dict) else config
             for key, value in config_dict.items():
-                if hasattr(agent, key) and key != "id" and key != "tenant_id":
+                if hasattr(agent, key) and key not in ("id", "tenant_id"):
                     setattr(agent, key, value)
 
             agent.config = config_dict
@@ -105,7 +110,6 @@ class AgentService:
             await db.commit()
             await db.refresh(agent)
 
-            # Audit log: agent updated
             await audit_service.log_event(
                 tenant_id=agent.tenant_id,
                 user_id=config_dict.get("user_id", "system"),
@@ -125,7 +129,12 @@ class AgentService:
     async def delete_agent(self, agent_id: str, tenant_id: str = "system", user_id: str = "system") -> bool:
         """Delete an agent"""
         async with async_session_maker() as db:
-            res = await db.execute(select(AgentModel).where(AgentModel.id == uuid.UUID(agent_id)))
+            res = await db.execute(
+                select(AgentModel).where(
+                    AgentModel.id == uuid.UUID(agent_id),
+                    AgentModel.tenant_id == tenant_id,
+                )
+            )
             agent = res.scalars().first()
             if not agent:
                 return False
@@ -136,7 +145,6 @@ class AgentService:
             await db.delete(agent)
             await db.commit()
 
-            # Audit log: agent deleted
             await audit_service.log_event(
                 tenant_id=tenant_id,
                 user_id=user_id,
@@ -155,17 +163,13 @@ class AgentService:
 
     async def execute(self, request: Any) -> Dict[str, Any]:
         """Execute an agent"""
-        # Logic for execution remains largely the same, but would need to persist execution logs to AgentExecutionModel
-        # Given the complexity of implementing the OpenAI call inside the service here,
-        # I'll keep the orchestration logic mostly intact and only ensure persistence.
-
+        started = time.time()
         async with async_session_maker() as db:
             res = await db.execute(select(AgentModel).where(AgentModel.id == uuid.UUID(request.agent_id)))
             agent = res.scalars().first()
             if not agent:
                 raise ValueError("Agent not found")
 
-            # Persist execution record
             execution = AgentExecutionModel(
                 agent_id=agent.id,
                 tenant_id=agent.tenant_id,
@@ -178,21 +182,57 @@ class AgentService:
             await db.refresh(execution)
 
             user_id = getattr(request, "user_id", "system")
+            token_usage: Dict[str, int] = {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0}
 
-            # ... OpenAI call ...
-            # Upon completion:
-            # execution.output = ...
-            # execution.status = "completed"
-            # execution.completed_at = datetime.utcnow()
-            # await db.commit()
+            try:
+                system_prompt = agent.system_prompt or (
+                    f"You are {agent.name} ({agent.type}), an ERIOS retail enterprise advisor. "
+                    "Provide structured analysis and recommendations; require human approval before state-changing actions."
+                )
+                if self.client:
+                    completion = await self.client.chat.completions.create(
+                        model=agent.model or settings.OPENAI_MODEL,
+                        messages=[
+                            {"role": "system", "content": system_prompt},
+                            {"role": "user", "content": request.input},
+                        ],
+                        temperature=agent.temperature if agent.temperature is not None else settings.OPENAI_TEMPERATURE,
+                        max_tokens=agent.max_tokens or settings.OPENAI_MAX_TOKENS,
+                    )
+                    execution.output = completion.choices[0].message.content or ""
+                    if completion.usage:
+                        token_usage = {
+                            "prompt_tokens": completion.usage.prompt_tokens,
+                            "completion_tokens": completion.usage.completion_tokens,
+                            "total_tokens": completion.usage.total_tokens,
+                        }
+                else:
+                    execution.output = (
+                        f"[{agent.type.upper()} RECOMMENDATION - ADVISOR MODE] "
+                        f"Analyzed request for agent '{agent.name}': {request.input[:200]}"
+                    )
+                    token_usage = {"prompt_tokens": len(request.input.split()), "completion_tokens": 24, "total_tokens": len(request.input.split()) + 24}
 
-            # Audit log: agent executed
+                execution.token_usage = token_usage
+                execution.status = "completed"
+                execution.completed_at = datetime.utcnow()
+                await db.commit()
+                await db.refresh(execution)
+            except Exception as exc:
+                execution.status = "failed"
+                execution.error = str(exc)
+                execution.completed_at = datetime.utcnow()
+                await db.commit()
+                await db.refresh(execution)
+
+            elapsed_ms = round((time.time() - started) * 1000, 2)
+
             await audit_service.log_event(
                 tenant_id=agent.tenant_id,
                 user_id=user_id,
                 action=AuditAction.AGENT_EXECUTE,
-                success=True,
-                severity=AuditSeverity.INFO,
+                success=execution.status == "completed",
+                severity=AuditSeverity.INFO if execution.status == "completed" else AuditSeverity.WARNING,
                 resource_type="agent_execution",
                 resource_id=str(execution.id),
                 metadata={
@@ -207,19 +247,63 @@ class AgentService:
                 "agent_id": str(execution.agent_id),
                 "status": execution.status,
                 "output": execution.output,
-                "tool_calls": execution.tool_calls,
-                "token_usage": execution.token_usage,
-                "processing_time_ms": 0,
+                "tool_calls": execution.tool_calls or [],
+                "token_usage": execution.token_usage or token_usage,
+                "processing_time_ms": elapsed_ms,
                 "error": execution.error,
             }
+
+    async def execute_stream(self, request: Any) -> StreamingResponse:
+        """Stream agent execution output as Server-Sent Events"""
+        result = await self.execute(request)
+
+        async def event_generator():
+            output = result.get("output") or ""
+            chunk_size = 64
+            for i in range(0, max(1, len(output)), chunk_size):
+                payload = {"execution_id": result["execution_id"], "delta": output[i : i + chunk_size]}
+                yield f"data: {json.dumps(payload)}\n\n"
+            yield f"data: {json.dumps({'done': True, 'status': result['status'], 'execution_id': result['execution_id']})}\n\n"
+
+        return StreamingResponse(event_generator(), media_type="text/event-stream")
+
+    async def get_executions(self, agent_id: str, limit: int = 50, offset: int = 0) -> List[Dict[str, Any]]:
+        """List recent executions for an agent"""
+        async with async_session_maker() as db:
+            stmt = (
+                select(AgentExecutionModel)
+                .where(AgentExecutionModel.agent_id == uuid.UUID(agent_id))
+                .order_by(AgentExecutionModel.started_at.desc())
+                .offset(max(0, offset))
+                .limit(min(200, max(1, limit)))
+            )
+            res = await db.execute(stmt)
+            rows = res.scalars().all()
+            return [
+                {
+                    "execution_id": str(e.id),
+                    "agent_id": str(e.agent_id),
+                    "tenant_id": e.tenant_id,
+                    "status": e.status,
+                    "output": e.output,
+                    "tool_calls": e.tool_calls or [],
+                    "token_usage": e.token_usage or {},
+                    "error": e.error,
+                    "started_at": e.started_at.isoformat() if e.started_at else None,
+                    "completed_at": e.completed_at.isoformat() if e.completed_at else None,
+                }
+                for e in rows
+            ]
 
     def _to_dict(self, agent: AgentModel) -> Dict[str, Any]:
         """Convert Agent model to dictionary"""
         return {
             "agent_id": str(agent.id),
+            "tenant_id": str(agent.tenant_id),
             "name": agent.name,
+            "description": agent.description,
             "type": agent.type,
             "status": agent.status,
-            "config": agent.config,
-            "created_at": agent.created_at.isoformat() if agent.created_at else None,
+            "config": agent.config or {},
+            "created_at": agent.created_at.isoformat() if agent.created_at else "",
         }

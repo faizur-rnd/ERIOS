@@ -21,6 +21,10 @@ public interface SubscriptionRepository extends JpaRepository<Subscription, UUID
 
     List<Subscription> findByCurrentPeriodEndBefore(Instant now);
 
+    List<Subscription> findByStatusAndGracePeriodEndsAtBefore(Subscription.SubscriptionStatus status, Instant cutoff);
+
+    Optional<Subscription> findByExternalSubscriptionId(String externalSubscriptionId);
+
     @Query("SELECT s FROM Subscription s WHERE s.tenantId = :tenantId ORDER BY s.createdAt DESC")
     List<Subscription> findByTenantIdOrderByCreatedAtDesc(@Param("tenantId") UUID tenantId);
 

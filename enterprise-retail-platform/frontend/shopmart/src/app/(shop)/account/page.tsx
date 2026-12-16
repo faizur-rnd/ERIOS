@@ -24,22 +24,28 @@ export default function AccountPage() {
             key={order.id}
             className="bg-shop-surface border border-shop-default rounded-lg p-4"
           >
-            <div className="font-semibold text-shop-heading">
-              {order.id} — {order.customer.name}
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="font-semibold text-shop-heading">
+                {order.orderNumber || order.id} — {order.customer.name}
+              </div>
+              <span className="rounded border border-shop-default px-2 py-0.5 text-xs font-medium text-shop-heading">
+                {order.status}
+              </span>
             </div>
             <div className="text-sm text-shop-muted">
               {order.placedAt}
+              {order.storeName ? ` · Store: ${order.storeName}` : ""}
             </div>
             <ul className="mt-2 text-sm text-shop-body">
               {order.items.map((item) => (
                 <li key={item.product.id}>
                   {item.product.name} × {item.quantity} —{" "}
-                  {formatPrice(item.product.price * item.quantity)}
+                  {formatPrice(item.product.price * item.quantity, order.currencyCode)}
                 </li>
               ))}
             </ul>
             <div className="mt-2 font-semibold text-shop-heading">
-              Total: {formatPrice(order.total)}
+              Total: {formatPrice(order.total, order.currencyCode)}
             </div>
           </div>
         ))}

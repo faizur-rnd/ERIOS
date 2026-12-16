@@ -8,7 +8,10 @@ export type CartLine = {
 
 type CartState = {
   lines: CartLine[];
-  add: (productId: string, quantity?: number) => void;
+  selectedStoreId: string | null;
+  selectedStoreName: string | null;
+  setSelectedStore: (storeId: string | null, storeName?: string | null) => void;
+  add: (productOrId: Product | string, quantity?: number) => void;
   remove: (productId: string) => void;
   setQuantity: (productId: string, quantity: number) => void;
   clear: () => void;
@@ -16,15 +19,22 @@ type CartState = {
 
 const useCartStore = create<CartState>((set) => ({
   lines: [],
-  add: (productId, quantity = 1) => {
-    const product = PRODUCTS.find((p) => p.id === productId);
+  selectedStoreId: null,
+  selectedStoreName: null,
+  setSelectedStore: (selectedStoreId, selectedStoreName = null) =>
+    set({ selectedStoreId, selectedStoreName }),
+  add: (productOrId, quantity = 1) => {
+    const product =
+      typeof productOrId === "string"
+        ? PRODUCTS.find((p) => p.id === productOrId)
+        : productOrId;
     if (!product) return;
     set((state) => {
-      const existing = state.lines.find((l) => l.product.id === productId);
+      const existing = state.lines.find((l) => l.product.id === product.id);
       if (existing) {
         return {
           lines: state.lines.map((l) =>
-            l.product.id === productId
+            l.product.id === product.id
               ? { ...l, quantity: l.quantity + quantity }
               : l,
           ),

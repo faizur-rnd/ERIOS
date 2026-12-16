@@ -33,6 +33,8 @@ async def init_db() -> None:
     from app.models import (
         Agent,
         AgentExecution,
+        AiTenantSettings,
+        AiWorkflowExecution,
         Conversation,
         Document,
         DocumentChunk,

@@ -2,8 +2,18 @@ package com.retail.platform.config;
 
 import com.retail.platform.identity.KeycloakRoleMapping;
 import com.retail.platform.identity.KeycloakRoleMappingRepository;
+import com.retail.platform.identity.Permission;
+import com.retail.platform.identity.PermissionRepository;
 import com.retail.platform.identity.Role;
+import com.retail.platform.identity.RolePermission;
+import com.retail.platform.identity.RolePermissionRepository;
 import com.retail.platform.identity.RoleRepository;
+import com.retail.platform.identity.User;
+import com.retail.platform.identity.UserRepository;
+import com.retail.platform.identity.UserRole;
+import com.retail.platform.identity.UserRoleRepository;
+import com.retail.platform.identity.UserStoreAssignment;
+import com.retail.platform.identity.UserStoreAssignmentRepository;
 import com.retail.platform.organization.Country;
 import com.retail.platform.organization.CountryRepository;
 import com.retail.platform.organization.LegalEntity;
@@ -14,18 +24,26 @@ import com.retail.platform.security.AuthorizationService;
 import com.retail.platform.stores.Store;
 import com.retail.platform.stores.StoreRepository;
 import com.retail.platform.tenancy.Tenant;
+import com.retail.platform.tenancy.TenantContext;
 import com.retail.platform.tenancy.TenantRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.ApplicationRunner;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Component;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
+
+import java.util.List;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 /**
  * Idempotent development bootstrap that provisions the minimum tenant, store,
- * role, and Keycloak role-mapping data required for local login and E2E tests.
+ * role, permission, and Native IAM admin data required for local login and E2E tests.
  *
  * <p>Disabled by default. Enable only for local/dev profiles via
  * {@code app.bootstrap.enabled=true}. Never enable in production.</p>
@@ -42,11 +60,32 @@ public class DevDataBootstrap implements ApplicationRunner {
     private final RegionRepository regionRepository;
     private final StoreRepository storeRepository;
     private final RoleRepository roleRepository;
+    private final PermissionRepository permissionRepository;
+    private final RolePermissionRepository rolePermissionRepository;
+    private final UserRepository userRepository;
+    private final UserRoleRepository userRoleRepository;
+    private final UserStoreAssignmentRepository userStoreAssignmentRepository;
     private final KeycloakRoleMappingRepository keycloakRoleMappingRepository;
+    private final PasswordEncoder passwordEncoder;
+    private final PlatformTransactionManager transactionManager;
+
+    @Value("${app.bootstrap.admin-username:${app.auth.dev-fallback.username:admin}}")
+    private String bootstrapAdminUsername;
+
+    @Value("${app.bootstrap.admin-password:${app.auth.dev-fallback.password:admin}}")
+    private String bootstrapAdminPassword;
 
     @Override
-    @Transactional
     public void run(ApplicationArguments args) {
+        TenantContext.setBootstrapMode(true);
+        try {
+            new TransactionTemplate(transactionManager).executeWithoutResult(status -> runBootstrap());
+        } finally {
+            TenantContext.clear();
+        }
+    }
+
+    private void runBootstrap() {
         Tenant tenant = tenantRepository.findByCode("default").orElseGet(() -> {
             Tenant created = new Tenant();
             created.setCode("default");
@@ -54,6 +93,8 @@ public class DevDataBootstrap implements ApplicationRunner {
             created.setStatus("ACTIVE");
             return tenantRepository.save(created);
         });
+
+        TenantContext.setCurrentTenantId(tenant.getId().toString());
 
         Country country = countryRepository.findByTenantIdAndCode(tenant.getId(), "AE").orElseGet(() -> {
             Country created = new Country();
@@ -90,7 +131,7 @@ public class DevDataBootstrap implements ApplicationRunner {
             return regionRepository.save(created);
         });
 
-        upsertStore(tenant, legalEntity, region, "DXB-MALL-01", "Dubai Mall Store");
+        Store primaryStore = upsertStore(tenant, legalEntity, region, "DXB-MALL-01", "Dubai Mall Store");
         upsertStore(tenant, legalEntity, region, "DXB-MOE-02", "Mall of the Emirates Store");
 
         Role superAdmin = upsertRole(tenant, "PLATFORM_SUPER_ADMIN", "Platform Super Administrator");
@@ -103,6 +144,7 @@ public class DevDataBootstrap implements ApplicationRunner {
         Role storeManager = upsertRole(tenant, "STORE_MANAGER", "Store Manager");
         Role businessManager = upsertRole(tenant, "BUSINESS_MANAGER", "Business Manager");
         Role brandManager = upsertRole(tenant, "BRAND_MANAGER", "Brand Manager");
+        Role analyst = upsertRole(tenant, "ANALYST", "Analyst");
         Role viewer = upsertRole(tenant, "VIEWER", "Viewer");
 
         upsertMapping(tenant, "PLATFORM_SUPER_ADMIN", superAdmin, AuthorizationService.ScopeType.PLATFORM);
@@ -115,28 +157,127 @@ public class DevDataBootstrap implements ApplicationRunner {
         upsertMapping(tenant, "STORE_MANAGER", storeManager, AuthorizationService.ScopeType.TENANT);
         upsertMapping(tenant, "BUSINESS_MANAGER", businessManager, AuthorizationService.ScopeType.TENANT);
         upsertMapping(tenant, "BRAND_MANAGER", brandManager, AuthorizationService.ScopeType.TENANT);
+        upsertMapping(tenant, "ANALYST", analyst, AuthorizationService.ScopeType.TENANT);
         upsertMapping(tenant, "VIEWER", viewer, AuthorizationService.ScopeType.TENANT);
 
-        log.info("Development bootstrap completed (tenant={}, stores=2, roles=11)", tenant.getCode());
+        seedRolePermissions(superAdmin, tenantAdmin, storeManager, analyst, viewer);
+        seedLocalAdminUser(tenant, primaryStore, superAdmin, tenantAdmin);
+
+        log.info("Development bootstrap completed (tenant={}, stores=2, roles=12)", tenant.getCode());
     }
 
-    private void upsertStore(Tenant tenant, LegalEntity legalEntity, Region region, String code, String name) {
-        if (storeRepository.existsByTenantIdAndCode(tenant.getId(), code)) {
+    private void seedRolePermissions(Role superAdmin, Role tenantAdmin, Role storeManager, Role analyst, Role viewer) {
+        List<Permission> allPermissions = permissionRepository.findAll();
+        if (allPermissions.isEmpty()) {
             return;
         }
-        Store store = new Store();
-        store.setTenant(tenant);
-        store.setLegalEntity(legalEntity);
-        store.setRegion(region);
-        store.setCode(code);
-        store.setName(name);
-        store.setStoreType(Store.StoreType.PHYSICAL);
-        store.setStatus(Store.StoreStatus.ACTIVE);
-        store.setCountryCode("AE");
-        store.setCity("Dubai");
-        store.setCurrencyCode("AED");
-        store.setTimezone("Asia/Dubai");
-        storeRepository.save(store);
+
+        grantMissingPermissions(superAdmin, AuthorizationService.ScopeType.PLATFORM, allPermissions);
+        grantMissingPermissions(tenantAdmin, AuthorizationService.ScopeType.TENANT,
+            allPermissions.stream().filter(p -> !"platform:admin".equals(p.getCode())).toList());
+
+        List<Permission> storeOpsPerms = allPermissions.stream()
+            .filter(p -> p.getCode().startsWith("stores:") || p.getCode().startsWith("pos:")
+                || p.getCode().startsWith("inventory:") || p.getCode().startsWith("orders:")
+                || p.getCode().startsWith("customers:") || p.getCode().equals("analytics:read"))
+            .toList();
+        grantMissingPermissions(storeManager, AuthorizationService.ScopeType.TENANT, storeOpsPerms);
+
+        List<Permission> analystPerms = allPermissions.stream()
+            .filter(p -> p.getAction().equals("read") || p.getAction().equals("view"))
+            .toList();
+        grantMissingPermissions(analyst, AuthorizationService.ScopeType.TENANT, analystPerms);
+
+        List<Permission> viewerPerms = allPermissions.stream()
+            .filter(p -> p.getCode().equals("stores:read") || p.getCode().equals("products:read"))
+            .toList();
+        grantMissingPermissions(viewer, AuthorizationService.ScopeType.TENANT, viewerPerms);
+    }
+
+    private void grantMissingPermissions(Role role, AuthorizationService.ScopeType scopeType, List<Permission> permissions) {
+        Set<String> existingCodes = rolePermissionRepository.findByRoleId(role.getId()).stream()
+            .map(rp -> rp.getPermission().getCode())
+            .collect(Collectors.toSet());
+
+        for (Permission permission : permissions) {
+            if (existingCodes.contains(permission.getCode())) {
+                continue;
+            }
+            RolePermission rp = new RolePermission();
+            rp.setRole(role);
+            rp.setPermission(permission);
+            rp.setScopeType(scopeType);
+            rolePermissionRepository.save(rp);
+        }
+    }
+
+    private void seedLocalAdminUser(Tenant tenant, Store primaryStore, Role superAdmin, Role tenantAdmin) {
+        if (bootstrapAdminPassword == null || bootstrapAdminPassword.isBlank()) {
+            return;
+        }
+
+        User admin = userRepository.findByUsername(bootstrapAdminUsername)
+            .orElseGet(() -> {
+                User u = new User();
+                u.setTenant(tenant);
+                u.setExternalId("native-" + bootstrapAdminUsername);
+                u.setUsername(bootstrapAdminUsername);
+                u.setEmail(bootstrapAdminUsername + "@retail-platform.local");
+                u.setFirstName("Platform");
+                u.setLastName("Administrator");
+                u.setStatus("ACTIVE");
+                u.setPasswordHash(passwordEncoder.encode(bootstrapAdminPassword));
+                return userRepository.save(u);
+            });
+
+        if (admin.getPasswordHash() == null || admin.getPasswordHash().isBlank()) {
+            admin.setPasswordHash(passwordEncoder.encode(bootstrapAdminPassword));
+            admin = userRepository.save(admin);
+        }
+
+        assignRoleIfMissing(admin, superAdmin, AuthorizationService.ScopeType.PLATFORM);
+        assignRoleIfMissing(admin, tenantAdmin, AuthorizationService.ScopeType.TENANT);
+
+        if (userStoreAssignmentRepository.findByUserIdAndStoreId(admin.getId(), primaryStore.getId()).isEmpty()) {
+            UserStoreAssignment assignment = new UserStoreAssignment();
+            assignment.setTenant(tenant);
+            assignment.setStore(primaryStore);
+            assignment.setUser(admin);
+            assignment.setRoleCode("TENANT_ADMIN");
+            assignment.setActive(true);
+            assignment.setIsDefault(true);
+            userStoreAssignmentRepository.save(assignment);
+        }
+    }
+
+    private void assignRoleIfMissing(User user, Role role, AuthorizationService.ScopeType scopeType) {
+        if (userRoleRepository.findByUserIdAndRoleIdAndScope(user.getId(), role.getId(), scopeType, null).isEmpty()) {
+            UserRole userRole = new UserRole();
+            userRole.setUser(user);
+            userRole.setRole(role);
+            userRole.setScopeType(scopeType);
+            userRole.setActive(true);
+            userRole.setAssignmentSource(UserRole.AssignmentSource.SYSTEM);
+            userRoleRepository.save(userRole);
+        }
+    }
+
+    private Store upsertStore(Tenant tenant, LegalEntity legalEntity, Region region, String code, String name) {
+        return storeRepository.findByTenantIdAndCode(tenant.getId(), code).orElseGet(() -> {
+            Store store = new Store();
+            store.setTenant(tenant);
+            store.setLegalEntity(legalEntity);
+            store.setRegion(region);
+            store.setCode(code);
+            store.setName(name);
+            store.setStoreType(Store.StoreType.PHYSICAL);
+            store.setStatus(Store.StoreStatus.ACTIVE);
+            store.setCountryCode("AE");
+            store.setCity("Dubai");
+            store.setCurrencyCode("AED");
+            store.setTimezone("Asia/Dubai");
+            return storeRepository.save(store);
+        });
     }
 
     private Role upsertRole(Tenant tenant, String code, String name) {

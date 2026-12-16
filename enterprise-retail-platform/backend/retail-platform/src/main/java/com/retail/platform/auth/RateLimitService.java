@@ -3,15 +3,18 @@ package com.retail.platform.auth;
 import jakarta.persistence.*;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.redis.connection.ReturnType;
 import org.springframework.data.redis.core.RedisCallback;
 import org.springframework.data.redis.core.RedisTemplate;
 import org.springframework.stereotype.Service;
 
-import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayDeque;
+import java.util.Deque;
 import java.util.List;
-import java.util.concurrent.TimeUnit;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 
 @Service
 @RequiredArgsConstructor
@@ -19,6 +22,10 @@ import java.util.concurrent.TimeUnit;
 public class RateLimitService {
 
     private final RedisTemplate<String, String> redisTemplate;
+    private final Map<String, Deque<Long>> localWindows = new ConcurrentHashMap<>();
+
+    @Value("${app.security.rate-limit.in-memory-fallback:false}")
+    private boolean inMemoryFallback;
 
     // Lua script for atomic rate limiting (token bucket)
     private static final String RATE_LIMIT_SCRIPT = """
@@ -92,10 +99,36 @@ public class RateLimitService {
         } catch (RateLimitExceededException e) {
             throw e;
         } catch (Exception e) {
-            log.error("Rate limit check failed for prefix {}", prefix);
+            if (inMemoryFallback) {
+                log.debug("Redis unavailable for rate limiting ({}), using in-memory fallback", prefix);
+                checkLocalLimit(key, prefix, identifier, limit, windowSeconds, now);
+                return;
+            }
+            log.error("Rate limit check failed for prefix {}: {}", prefix, e.getMessage());
             if (isSensitiveRoute(prefix)) {
                 throw new RateLimitUnavailableException();
             }
+        }
+    }
+
+    private void checkLocalLimit(String key, String prefix, String identifier, int limit, int windowSeconds, long now) {
+        long cutoff = now - (windowSeconds * 1000L);
+        Deque<Long> timestamps = localWindows.computeIfAbsent(key, ignored -> new ArrayDeque<>());
+        synchronized (timestamps) {
+            while (!timestamps.isEmpty() && timestamps.peekFirst() <= cutoff) {
+                timestamps.pollFirst();
+            }
+            if (timestamps.size() >= limit) {
+                throw new RateLimitExceededException(
+                    "Rate limit exceeded. Maximum " + limit + " requests per " + windowSeconds + " seconds.",
+                    prefix,
+                    identifier,
+                    limit,
+                    windowSeconds,
+                    timestamps.size()
+                );
+            }
+            timestamps.addLast(now);
         }
     }
 
@@ -147,10 +180,13 @@ public class RateLimitService {
                     .build();
             }
         } catch (Exception e) {
+            if (inMemoryFallback) {
+                return localLimitStatus(key, limit, windowSeconds, true);
+            }
             log.error("Rate limit check failed: {}", e.getMessage());
         }
 
-        // Fail open
+        // Fail open on info queries when non-strict
         return RateLimitInfo.builder()
             .allowed(true)
             .limit(limit)
@@ -164,7 +200,14 @@ public class RateLimitService {
      */
     public void resetLimit(String prefix, String identifier) {
         String key = "ratelimit:" + prefix + ":" + identifier;
-        redisTemplate.delete(key);
+        localWindows.remove(key);
+        try {
+            redisTemplate.delete(key);
+        } catch (Exception e) {
+            if (!inMemoryFallback) {
+                log.warn("Failed to reset rate limit key {}: {}", key, e.getMessage());
+            }
+        }
     }
 
     /**
@@ -177,7 +220,7 @@ public class RateLimitService {
         try {
             Long count = redisTemplate.execute(
                 (RedisCallback<Long>) connection -> {
-                    connection.zRemRangeByScore(key.getBytes(), 0, now - windowSeconds * 1000);
+                    connection.zRemRangeByScore(key.getBytes(), 0, now - windowSeconds * 1000L);
                     return connection.zCard(key.getBytes());
                 }
             );
@@ -191,11 +234,35 @@ public class RateLimitService {
                 .resetTime(Instant.now().plusSeconds(windowSeconds))
                 .build();
         } catch (Exception e) {
+            if (inMemoryFallback) {
+                return localLimitStatus(key, limit, windowSeconds, false);
+            }
             log.error("Rate limit status check failed: {}", e.getMessage());
             return RateLimitInfo.builder()
                 .allowed(true)
                 .limit(limit)
                 .remaining(limit)
+                .resetTime(Instant.now().plusSeconds(windowSeconds))
+                .build();
+        }
+    }
+
+    private RateLimitInfo localLimitStatus(String key, int limit, int windowSeconds, boolean increment) {
+        long now = Instant.now().toEpochMilli();
+        long cutoff = now - (windowSeconds * 1000L);
+        Deque<Long> timestamps = localWindows.computeIfAbsent(key, ignored -> new ArrayDeque<>());
+        synchronized (timestamps) {
+            while (!timestamps.isEmpty() && timestamps.peekFirst() <= cutoff) {
+                timestamps.pollFirst();
+            }
+            boolean allowed = timestamps.size() < limit;
+            if (increment && allowed) {
+                timestamps.addLast(now);
+            }
+            return RateLimitInfo.builder()
+                .allowed(allowed)
+                .limit(limit)
+                .remaining(Math.max(0, limit - timestamps.size()))
                 .resetTime(Instant.now().plusSeconds(windowSeconds))
                 .build();
         }

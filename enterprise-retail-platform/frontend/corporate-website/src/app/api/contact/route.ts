@@ -83,10 +83,12 @@ export async function POST(request: NextRequest) {
     const [firstName, ...rest] = data.fullName.trim().split(/\s+/);
     const lastName = rest.join(" ") || firstName;
 
-    const backendUrl =
+    const backendUrl = (
+      process.env.INTERNAL_API_URL ||
       process.env.API_URL ||
       process.env.NEXT_PUBLIC_API_URL ||
-      "http://localhost:8080";
+      "http://localhost:8080"
+    ).replace(/\/api\/?$/, "");
 
     try {
       const response = await fetch(`${backendUrl}/api/public/inquiries`, {

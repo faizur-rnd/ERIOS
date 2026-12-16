@@ -1,0 +1,18 @@
+global:
+  environment: prod
+
+backend:
+  replicaCount: 3
+  image:
+    pullPolicy: Always
+
+aiService:
+  replicaCount: 3
+  image:
+    pullPolicy: Always
+
+corporateWebsite:
+  replicaCount: 3
+
+shopmart:
+  replicaCount: 3

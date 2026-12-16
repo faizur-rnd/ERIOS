@@ -46,13 +46,33 @@ import type {
   UserDto,
   UserRoleAssignmentDto,
   UserStoreAssignmentDto,
+  FeatureFlagViewDto,
+  AnalyticsOrgScopesDto,
+  ScopedAnalyticsSummaryDto,
+  BillingPlanDto,
+  SubscriptionDto,
+  BillingInvoiceDto,
+  BillingPaymentDto,
+  BillingUsageSummaryDto,
   UUID,
 } from "@/types/api";
 
+const explicitBackendOrigin = (
+  process.env.INTERNAL_API_URL ||
+  process.env.NEXT_PUBLIC_API_URL ||
+  ""
+).replace(/\/api\/?$/, "");
+
+const isPreviewWithoutBackend =
+  !explicitBackendOrigin &&
+  Boolean(process.env.APPLET_ID || process.env.NGINX_PORT === "8080");
+
 const apiOrigin =
   typeof window === "undefined"
-    ? process.env.NEXT_PUBLIC_API_URL || "http://localhost:8080"
+    ? (isPreviewWithoutBackend ? "" : explicitBackendOrigin || "http://localhost:8080")
     : "";
+
+const ssrBackendDisabled = typeof window === "undefined" && !apiOrigin;
 
 const publicClient = axios.create({
   baseURL: `${apiOrigin}/api/cms/public`,
@@ -62,12 +82,45 @@ const publicClient = axios.create({
 const adminClient = axios.create({
   baseURL: `${apiOrigin}/api/cms/admin`,
   timeout: 15000,
+  withCredentials: true,
 });
 
 const identityClient = axios.create({
   baseURL: `${apiOrigin}/api/identity`,
   timeout: 15000,
+  withCredentials: true,
 });
+
+const platformClient = axios.create({
+  baseURL: `${apiOrigin}/api`,
+  timeout: 15000,
+  withCredentials: true,
+});
+
+let currentAccessToken: string | null = null;
+let inFlightTokenRefresh: Promise<string | null> | null = null;
+
+async function refreshAccessTokenSingleFlight(): Promise<string | null> {
+  if (inFlightTokenRefresh) {
+    return inFlightTokenRefresh;
+  }
+  inFlightTokenRefresh = (async () => {
+    try {
+      const refreshRes = await axios.post<{
+        data?: { accessToken?: string };
+      }>("/api/auth/refresh", {}, { withCredentials: true });
+      const nextToken = refreshRes.data?.data?.accessToken ?? null;
+      cmsAdminApi.setToken(nextToken);
+      return nextToken;
+    } catch {
+      cmsAdminApi.setToken(null);
+      return null;
+    } finally {
+      inFlightTokenRefresh = null;
+    }
+  })();
+  return inFlightTokenRefresh;
+}
 
 function attachAuthInterceptors(client: typeof adminClient) {
   if (typeof window === "undefined") {
@@ -75,18 +128,8 @@ function attachAuthInterceptors(client: typeof adminClient) {
   }
 
   client.interceptors.request.use((config) => {
-    if (!config.headers.Authorization) {
-      try {
-        const raw = window.localStorage.getItem("corp_cms_session");
-        if (raw) {
-          const parsed = JSON.parse(raw) as { accessToken?: string };
-          if (parsed?.accessToken) {
-            config.headers.Authorization = `Bearer ${parsed.accessToken}`;
-          }
-        }
-      } catch {
-        // Ignore storage errors
-      }
+    if (!config.headers.Authorization && currentAccessToken) {
+      config.headers.Authorization = `Bearer ${currentAccessToken}`;
     }
     return config;
   });
@@ -97,30 +140,13 @@ function attachAuthInterceptors(client: typeof adminClient) {
       const original = error?.config as { _retried?: boolean; headers?: Record<string, string> } | undefined;
       if (error?.response?.status === 401 && original && !original._retried) {
         original._retried = true;
-        try {
-          const refreshRes = await axios.post<{
-            data?: { accessToken?: string; expiresIn?: number };
-          }>("/api/auth/refresh", {}, { withCredentials: true });
-          const nextToken = refreshRes.data?.data?.accessToken;
-          if (nextToken) {
-            client.defaults.headers.common.Authorization = `Bearer ${nextToken}`;
-            if (original.headers) {
-              original.headers.Authorization = `Bearer ${nextToken}`;
-            }
-            const raw = window.localStorage.getItem("corp_cms_session");
-            if (raw) {
-              const parsed = JSON.parse(raw) as Record<string, unknown>;
-              parsed.accessToken = nextToken;
-              parsed.expiresAt = Date.now() + (refreshRes.data?.data?.expiresIn ?? 900) * 1000;
-              window.localStorage.setItem("corp_cms_session", JSON.stringify(parsed));
-            }
-            return client(original);
+        const nextToken = await refreshAccessTokenSingleFlight();
+        if (nextToken) {
+          if (original.headers) {
+            original.headers.Authorization = `Bearer ${nextToken}`;
           }
-        } catch {
-          // Refresh failed; clear session and redirect to login
+          return client(original);
         }
-        window.localStorage.removeItem("corp_cms_session");
-        delete client.defaults.headers.common.Authorization;
         if (!window.location.pathname.startsWith("/admin/login")) {
           const next = encodeURIComponent(window.location.pathname + window.location.search);
           window.location.replace(`/admin/login?next=${next}`);
@@ -133,6 +159,7 @@ function attachAuthInterceptors(client: typeof adminClient) {
 
 attachAuthInterceptors(adminClient);
 attachAuthInterceptors(identityClient);
+attachAuthInterceptors(platformClient);
 
 export function pickLocalized(
   locale: string,
@@ -144,6 +171,9 @@ export function pickLocalized(
 }
 
 async function safeGetList<T>(url: string, params?: Record<string, string>): Promise<T[]> {
+  if (ssrBackendDisabled) {
+    return [];
+  }
   try {
     const res = await publicClient.get<{ data: T[] }>(url, { params });
     return Array.isArray(res.data?.data) ? res.data.data : [];
@@ -153,6 +183,9 @@ async function safeGetList<T>(url: string, params?: Record<string, string>): Pro
 }
 
 async function safeGetOne<T>(url: string): Promise<T | null> {
+  if (ssrBackendDisabled) {
+    return null;
+  }
   try {
     const res = await publicClient.get<{ data: T }>(url);
     return res.data?.data ?? null;
@@ -185,13 +218,13 @@ export const cmsPublicApi = {
     safeGetOne<{ page: CorporatePageDto; sections: PageSectionDto[] }>(`/pages/${slug}`),
   async previewPage(
     slug: string,
-    secret = process.env.CMS_PREVIEW_SECRET || "dev-preview-secret",
+    secret = process.env.CMS_PREVIEW_SECRET,
   ): Promise<{ page: CorporatePageDto; sections: PageSectionDto[] } | null> {
     try {
       const res = await publicClient.get<{
         data: { page: CorporatePageDto; sections: PageSectionDto[] };
       }>(`/pages/${slug}/preview`, {
-        headers: { "X-CMS-Preview-Secret": secret },
+        headers: secret ? { "X-CMS-Preview-Secret": secret } : undefined,
       });
       return res.data?.data ?? null;
     } catch {
@@ -277,10 +310,14 @@ export const cmsPublicApi = {
 
 export const cmsAdminApi = {
   setToken(token: string | null) {
-    if (token) {
-      adminClient.defaults.headers.common.Authorization = `Bearer ${token}`;
-    } else {
-      delete adminClient.defaults.headers.common.Authorization;
+    currentAccessToken = token;
+    const clients = [adminClient, identityClient, platformClient];
+    for (const c of clients) {
+      if (token) {
+        c.defaults.headers.common.Authorization = `Bearer ${token}`;
+      } else {
+        delete c.defaults.headers.common.Authorization;
+      }
     }
   },
   async getDashboard(): Promise<CmsDashboardStatsDto | null> {
@@ -397,7 +434,7 @@ export const cmsAdminApi = {
     return res.data.data;
   },
   async schedulePage(id: string, scheduledAt: string, comment?: string): Promise<CorporatePageDto> {
-    const res = await adminClient.post<{ data: CorporatePageDto }>(`/pages/${id}/scheduled`, {
+    const res = await adminClient.post<{ data: CorporatePageDto }>(`/pages/${id}/schedule`, {
       scheduledAt,
       comment,
     });
@@ -609,14 +646,14 @@ export const cmsAdminApi = {
   },
   async listApplications(): Promise<ApplicationDto[]> {
     try {
-      const res = await adminClient.get<{ data: ApplicationDto[] }>("/applications");
+      const res = await platformClient.get<{ data: ApplicationDto[] }>("/applications");
       return res.data.data ?? [];
     } catch {
       return [];
     }
   },
   async createApplication(payload: Partial<ApplicationDto>): Promise<ApplicationDto> {
-    const res = await adminClient.post<{ data: ApplicationDto }>("/applications", payload);
+    const res = await platformClient.post<{ data: ApplicationDto }>("/applications", payload);
     return res.data.data;
   },
   async resolveContext(): Promise<UserContext | null> {
@@ -742,14 +779,16 @@ export const cmsAdminApi = {
   },
   async listTenants(): Promise<TenantDto[]> {
     try {
-      const res = await adminClient.get<{ data: TenantDto[] }>("/tenants");
-      return res.data.data ?? [];
+      const res = await platformClient.get<{ data: PageResponse<TenantDto> | TenantDto[] }>("/tenants");
+      const data = res.data?.data;
+      if (Array.isArray(data)) return data;
+      return data?.content ?? [];
     } catch {
       return [];
     }
   },
   async createTenant(payload: Partial<TenantDto>): Promise<TenantDto> {
-    const res = await adminClient.post<{ data: TenantDto }>("/tenants", payload);
+    const res = await platformClient.post<{ data: TenantDto }>("/tenants", payload);
     return res.data.data;
   },
   async getRevisions(entityType: string, entityId: string): Promise<ContentRevisionDto[]> {
@@ -774,35 +813,39 @@ export const cmsAdminApi = {
   },
   async listPolicies(): Promise<PolicyDto[]> {
     try {
-      const res = await adminClient.get<{ data: PolicyDto[] }>("/grc/policies");
-      return res.data.data ?? [];
+      const res = await platformClient.get<{ data: PageResponse<PolicyDto> | PolicyDto[] }>("/grc/policies");
+      const data = res.data?.data;
+      if (Array.isArray(data)) return data;
+      return data?.content ?? [];
     } catch {
       return [];
     }
   },
   async createPolicy(payload: PolicyRequest): Promise<PolicyDto> {
-    const res = await adminClient.post<{ data: PolicyDto }>("/grc/policies", payload);
+    const res = await platformClient.post<{ data: PolicyDto }>("/grc/policies", payload);
     return res.data.data;
   },
   async listRisks(): Promise<RiskDto[]> {
     try {
-      const res = await adminClient.get<{ data: RiskDto[] }>("/grc/risks");
-      return res.data.data ?? [];
+      const res = await platformClient.get<{ data: PageResponse<RiskDto> | RiskDto[] }>("/grc/risks");
+      const data = res.data?.data;
+      if (Array.isArray(data)) return data;
+      return data?.content ?? [];
     } catch {
       return [];
     }
   },
   async createRisk(payload: RiskRequest): Promise<RiskDto> {
-    const res = await adminClient.post<{ data: RiskDto }>("/grc/risks", payload);
+    const res = await platformClient.post<{ data: RiskDto }>("/grc/risks", payload);
     return res.data.data;
   },
   async updateRiskStatus(riskId: string, status: string): Promise<RiskDto> {
-    const res = await adminClient.patch<{ data: RiskDto }>(`/grc/risks/${riskId}/status`, { status });
+    const res = await platformClient.post<{ data: RiskDto }>(`/grc/risks/${riskId}/status`, { status });
     return res.data.data;
   },
   async getComplianceSummary(): Promise<Record<string, unknown>> {
     try {
-      const res = await adminClient.get<{ data: Record<string, unknown> }>("/grc/summary");
+      const res = await platformClient.get<{ data: Record<string, unknown> }>("/grc/summary");
       return res.data.data ?? {};
     } catch {
       return {};
@@ -810,8 +853,10 @@ export const cmsAdminApi = {
   },
   async listAccessReviews(): Promise<AccessReviewDto[]> {
     try {
-      const res = await adminClient.get<{ data: AccessReviewDto[] }>("/access-reviews");
-      return res.data.data ?? [];
+      const res = await platformClient.get<{ data: PageResponse<AccessReviewDto> | AccessReviewDto[] }>("/access-reviews");
+      const data = res.data?.data;
+      if (Array.isArray(data)) return data;
+      return data?.content ?? [];
     } catch {
       return [];
     }
@@ -824,17 +869,153 @@ export const cmsAdminApi = {
     reviewerIds: string[];
     dueDate: string;
   }): Promise<AccessReviewDto> {
-    const res = await adminClient.post<{ data: AccessReviewDto }>("/access-reviews", payload);
+    const res = await platformClient.post<{ data: AccessReviewDto }>("/access-reviews", payload);
     return res.data.data;
   },
   async submitReviewDecision(
     decisionId: string,
-    payload: ReviewDecisionRequest
+    payload: ReviewDecisionRequest,
   ): Promise<ReviewDecisionDto> {
-    const res = await adminClient.post<{ data: ReviewDecisionDto }>(
+    const res = await platformClient.post<{ data: ReviewDecisionDto }>(
       `/access-reviews/decisions/${decisionId}`,
-      payload
+      payload,
     );
     return res.data.data;
+  },
+  async listFeatureFlags(tenantId?: string): Promise<FeatureFlagViewDto[]> {
+    try {
+      const res = await platformClient.get<{ data: FeatureFlagViewDto[] }>("/feature-flags", {
+        params: tenantId ? { tenantId } : undefined,
+      });
+      return res.data.data ?? [];
+    } catch {
+      return [];
+    }
+  },
+  async createFeatureFlag(payload: {
+    flagKey: string;
+    name: string;
+    description?: string;
+    category?: string;
+    defaultEnabled?: boolean;
+    rolloutPercentage?: number;
+    environmentScope?: string;
+  }): Promise<FeatureFlagViewDto> {
+    const res = await platformClient.post<{ data: FeatureFlagViewDto }>("/feature-flags", payload);
+    return res.data.data;
+  },
+  async setTenantFeatureFlag(
+    flagKey: string,
+    payload: { enabled: boolean; rolloutPercentage?: number; reason?: string },
+    tenantId?: string,
+  ): Promise<FeatureFlagViewDto> {
+    const res = await platformClient.put<{ data: FeatureFlagViewDto }>(
+      `/feature-flags/${encodeURIComponent(flagKey)}/tenant`,
+      payload,
+      { params: tenantId ? { tenantId } : undefined },
+    );
+    return res.data.data;
+  },
+  async resetTenantFeatureFlag(flagKey: string, tenantId?: string): Promise<void> {
+    await platformClient.delete(`/feature-flags/${encodeURIComponent(flagKey)}/tenant`, {
+      params: tenantId ? { tenantId } : undefined,
+    });
+  },
+  async getAnalyticsOrgScopes(): Promise<AnalyticsOrgScopesDto | null> {
+    try {
+      const res = await platformClient.get<{ data: AnalyticsOrgScopesDto }>("/analytics/org-scopes");
+      return res.data.data ?? null;
+    } catch {
+      return null;
+    }
+  },
+  async getScopedAnalyticsSummary(params: {
+    scopeType: "TENANT" | "COUNTRY" | "REGION" | "LEGAL_ENTITY" | "STORE";
+    scopeId?: string;
+    startDate?: string;
+    endDate?: string;
+  }): Promise<ScopedAnalyticsSummaryDto | null> {
+    const res = await platformClient.get<{ data: ScopedAnalyticsSummaryDto }>(
+      "/analytics/scoped-summary",
+      { params },
+    );
+    return res.data.data ?? null;
+  },
+  async getBillingUsage(): Promise<BillingUsageSummaryDto | null> {
+    try {
+      const res = await platformClient.get<BillingUsageSummaryDto>("/billing/usage");
+      return res.data ?? null;
+    } catch {
+      return null;
+    }
+  },
+  async listBillingPlans(): Promise<BillingPlanDto[]> {
+    try {
+      const res = await platformClient.get<BillingPlanDto[]>("/billing/plans");
+      return Array.isArray(res.data) ? res.data : [];
+    } catch {
+      return [];
+    }
+  },
+  async createSubscription(
+    planId: string,
+    billingCycle: "MONTHLY" | "ANNUAL" = "MONTHLY",
+    quantity = 1,
+  ): Promise<SubscriptionDto> {
+    const res = await platformClient.post<SubscriptionDto>("/billing/subscription", null, {
+      params: { planId, billingCycle, quantity },
+    });
+    return res.data;
+  },
+  async upgradeSubscription(
+    planId: string,
+    billingCycle: "MONTHLY" | "ANNUAL" = "MONTHLY",
+  ): Promise<SubscriptionDto> {
+    const res = await platformClient.put<SubscriptionDto>("/billing/subscription/upgrade", null, {
+      params: { planId, billingCycle },
+    });
+    return res.data;
+  },
+  async cancelSubscription(cancelAtPeriodEnd = true): Promise<SubscriptionDto> {
+    const res = await platformClient.post<SubscriptionDto>("/billing/subscription/cancel", null, {
+      params: { cancelAtPeriodEnd },
+    });
+    return res.data;
+  },
+  async pauseSubscription(): Promise<SubscriptionDto> {
+    const res = await platformClient.post<SubscriptionDto>("/billing/subscription/pause");
+    return res.data;
+  },
+  async resumeSubscription(): Promise<SubscriptionDto> {
+    const res = await platformClient.post<SubscriptionDto>("/billing/subscription/resume");
+    return res.data;
+  },
+  async listInvoices(): Promise<BillingInvoiceDto[]> {
+    try {
+      const res = await platformClient.get<PageResponse<BillingInvoiceDto>>("/billing/invoices");
+      return res.data?.content ?? [];
+    } catch {
+      return [];
+    }
+  },
+  async payInvoice(
+    invoiceId: string,
+    paymentMethod = "card",
+    paymentProvider = "stripe",
+  ): Promise<BillingPaymentDto> {
+    const res = await platformClient.post<BillingPaymentDto>(
+      `/billing/invoices/${invoiceId}/pay`,
+      null,
+      { params: { paymentMethod, paymentProvider } },
+    );
+    return res.data;
+  },
+  async listPayments(): Promise<BillingPaymentDto[]> {
+    try {
+      const res = await platformClient.get<PageResponse<BillingPaymentDto>>("/billing/payments");
+      return res.data?.content ?? [];
+    } catch {
+      return [];
+    }
   },
 };

@@ -24,6 +24,8 @@ public class IdentityResolutionService {
 
     private static final String RESOLVE_SQL =
         "SELECT user_id, tenant_id, status, email, username FROM public.resolve_active_user_identity(?)";
+    private static final String RESOLVE_BY_ID_SQL =
+        "SELECT user_id, tenant_id, external_id, status, email, username FROM public.resolve_active_user_identity_by_id(?)";
 
     private final UserRepository userRepository;
     private final JdbcTemplate jdbcTemplate;
@@ -60,7 +62,13 @@ public class IdentityResolutionService {
 
         List<ResolvedUserIdentity> matches = lookupByExternalId(externalSubject);
         if (matches.isEmpty()) {
-            log.warn("Rejected authentication for unknown external subject");
+            UUID canonicalUuid = tryParseUuid(externalSubject);
+            if (canonicalUuid != null) {
+                matches = lookupByUserId(canonicalUuid);
+            }
+        }
+        if (matches.isEmpty()) {
+            log.warn("Rejected authentication for unknown subject");
             throw new IdentityResolutionException("UNKNOWN_USER", "No local user mapped to external subject");
         }
         if (matches.size() > 1) {
@@ -96,6 +104,14 @@ public class IdentityResolutionService {
         return identity;
     }
 
+    private UUID tryParseUuid(String value) {
+        try {
+            return UUID.fromString(value.trim());
+        } catch (IllegalArgumentException e) {
+            return null;
+        }
+    }
+
     private List<ResolvedUserIdentity> lookupByExternalId(String externalSubject) {
         if (jdbcTemplate != null) {
             return jdbcTemplate.query(
@@ -126,6 +142,34 @@ public class IdentityResolutionService {
                 u.getUsername()
             ))
             .toList();
+    }
+
+    private List<ResolvedUserIdentity> lookupByUserId(UUID userId) {
+        if (jdbcTemplate != null) {
+            return jdbcTemplate.query(
+                RESOLVE_BY_ID_SQL,
+                (rs, rowNum) -> new ResolvedUserIdentity(
+                    rs.getObject("user_id", UUID.class),
+                    rs.getObject("tenant_id", UUID.class),
+                    rs.getString("external_id"),
+                    rs.getString("status"),
+                    rs.getString("email"),
+                    rs.getString("username")
+                ),
+                userId
+            );
+        }
+
+        return userRepository.findById(userId)
+            .map(u -> List.of(new ResolvedUserIdentity(
+                u.getId(),
+                u.getTenant() != null ? u.getTenant().getId() : null,
+                u.getExternalId(),
+                u.getStatus(),
+                u.getEmail(),
+                u.getUsername()
+            )))
+            .orElse(List.of());
     }
 
     public record ResolvedUserIdentity(

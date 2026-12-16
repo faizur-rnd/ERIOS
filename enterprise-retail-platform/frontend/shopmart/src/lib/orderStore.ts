@@ -8,6 +8,10 @@ export type OrderItem = {
 
 export type Order = {
   id: string;
+  orderNumber: string;
+  status: string;
+  currencyCode: string;
+  storeName?: string | null;
   items: OrderItem[];
   total: number;
   customer: {

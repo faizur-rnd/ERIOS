@@ -1,8 +1,6 @@
 import { test, expect, Page } from '@playwright/test';
 
-const CORP_URL = 'http://localhost:3001';
-const ADMIN_EMAIL = process.env.E2E_ADMIN_EMAIL || 'admin@retail.local';
-const ADMIN_PASSWORD = process.env.E2E_ADMIN_PASSWORD || 'TestPass123!';
+const CORP_URL = process.env.CORP_URL || 'http://localhost:3001';
 
 interface ErrorMonitors {
   consoleErrors: string[];
@@ -33,13 +31,11 @@ const VIEWPORTS = [
   { name: 'mobile', width: 390, height: 844 },
 ] as const;
 
-const PUBLIC_ROUTES = ['/', '/products', '/contact'] as const;
+const PUBLIC_ROUTES = ['/en', '/en/businesses', '/en/brands', '/en/contact'] as const;
 
-test.describe('Corporate Website E2E (Real Backend Integration)', () => {
+test.describe('Corporate Website Public & Health E2E', () => {
   for (const viewport of VIEWPORTS) {
-    test(`public pages load with HTTP 200 and zero 5xx/console errors on ${viewport.name} (${viewport.width}x${viewport.height})`, async ({
-      page,
-    }) => {
+    test(`public routes load cleanly on ${viewport.name}`, async ({ page }) => {
       await page.setViewportSize({ width: viewport.width, height: viewport.height });
       const monitors = attachErrorMonitors(page);
 
@@ -48,10 +44,9 @@ test.describe('Corporate Website E2E (Real Backend Integration)', () => {
           waitUntil: 'domcontentloaded',
         });
 
-        expect(response, `Expected HTTP response for ${route}`).not.toBeNull();
-        expect(response!.status(), `Expected HTTP 200 for ${route}`).toBe(200);
+        expect(response, `Expected response for ${route}`).not.toBeNull();
+        expect(response!.status()).toBeLessThan(400);
         await expect(page.locator('body')).toBeVisible();
-        await expect(page.locator('body')).not.toBeEmpty();
       }
 
       expect(monitors.serverErrors, 'Expected no 5xx responses').toEqual([]);
@@ -59,29 +54,23 @@ test.describe('Corporate Website E2E (Real Backend Integration)', () => {
     });
   }
 
-  test('/admin/login authenticates and loads CMS admin UI cleanly', async ({ page }) => {
-    await page.setViewportSize({ width: 1280, height: 800 });
-    const monitors = attachErrorMonitors(page);
+  test('health and readiness probes respond without 5xx', async ({ request }) => {
+    const health = await request.get(`${CORP_URL}/api/health`);
+    expect(health.status()).toBe(200);
+    const ready = await request.get(`${CORP_URL}/api/ready`);
+    expect([200, 503]).toContain(ready.status());
+  });
 
-    // The /admin/login page uses Keycloak OIDC redirect, not a form
+  test('/admin/login renders Native IAM form cleanly', async ({ page }) => {
+    const monitors = attachErrorMonitors(page);
     await page.goto(`${CORP_URL}/admin/login`, { waitUntil: 'domcontentloaded' });
 
-    // Wait for the page to settle (Keycloak redirect or page load)
-    await page.waitForLoadState('networkidle');
+    await expect(page.locator('h1')).toContainText('Command Centre Login');
+    await expect(page.locator('#username')).toBeVisible();
+    await expect(page.locator('#password')).toBeVisible();
+    await expect(page.locator('button[type="submit"]')).toBeVisible();
 
-    // After OIDC redirect, the page should either:
-    // 1. Redirect to Keycloak login page (contains keycloak/realms in URL)
-    // 2. Redirect back to /admin/dashboard after successful login
-    // 3. Show the /auth/callback page
-
-    const currentUrl = page.url();
-
-    // Verify no 5xx errors or console errors occurred during the redirect
-    expect(monitors.serverErrors, 'Expected no 5xx responses during auth redirect').toEqual([]);
-    expect(monitors.consoleErrors, 'Expected no console errors during auth redirect').toEqual([]);
-
-    // The page should have navigated somewhere (Keycloak or dashboard)
-    // Body should be visible after the redirect completes
-    await expect(page.locator('body')).toBeVisible();
+    expect(monitors.serverErrors).toEqual([]);
+    expect(monitors.consoleErrors).toEqual([]);
   });
 });

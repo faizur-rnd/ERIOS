@@ -79,6 +79,25 @@ public class AnalyticsController {
         return ResponseEntity.ok(ApiResponse.success(forecasting));
     }
 
+    @GetMapping("/org-scopes")
+    @Operation(summary = "List accessible organizational scopes for analytics drilldown")
+    @PreAuthorize("@authz.hasPermission('analytics:read', 'TENANT', null)")
+    public ResponseEntity<ApiResponse<Map<String, Object>>> orgHierarchyOptions() {
+        return ResponseEntity.ok(ApiResponse.success(analyticsService.orgHierarchyOptions()));
+    }
+
+    @GetMapping("/scoped-summary")
+    @Operation(summary = "Org-scoped analytics summary across country, region, legal entity, or store")
+    @PreAuthorize("@authz.hasPermission('analytics:read', 'TENANT', null)")
+    public ResponseEntity<ApiResponse<Map<String, Object>>> scopedSummary(
+            @RequestParam(defaultValue = "TENANT") AnalyticsService.OrgScopeType scopeType,
+            @RequestParam(required = false) java.util.UUID scopeId,
+            @RequestParam(required = false) String startDate,
+            @RequestParam(required = false) String endDate) {
+        return ResponseEntity.ok(ApiResponse.success(
+            analyticsService.scopedSummary(scopeType, scopeId, startDate, endDate)));
+    }
+
     @GetMapping("/health")
     @Operation(summary = "Analytics health check")
     @PreAuthorize("@authz.hasPermission('analytics:read', 'TENANT', null)")

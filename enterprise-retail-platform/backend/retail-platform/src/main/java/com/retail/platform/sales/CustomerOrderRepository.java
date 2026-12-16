@@ -65,4 +65,56 @@ public interface CustomerOrderRepository extends JpaRepository<CustomerOrder, UU
                        @Param("end") Instant end);
 
     long countByTenantIdAndStatus(UUID tenantId, CustomerOrder.OrderStatus status);
+
+    @Query("""
+        SELECT o FROM CustomerOrder o
+        WHERE o.tenant.id = :tenantId
+        AND o.store.id IN :storeIds
+        AND o.status <> 'CANCELLED'
+        AND o.placedAt >= :start AND o.placedAt < :end
+        ORDER BY o.placedAt
+        """)
+    List<CustomerOrder> findInPeriodByStoreIds(@Param("tenantId") UUID tenantId,
+                                               @Param("storeIds") List<UUID> storeIds,
+                                               @Param("start") Instant start,
+                                               @Param("end") Instant end);
+
+    @Query("""
+        SELECT COALESCE(SUM(o.total), 0) FROM CustomerOrder o
+        WHERE o.tenant.id = :tenantId
+        AND o.store.id IN :storeIds
+        AND o.status <> 'CANCELLED'
+        AND o.placedAt >= :start AND o.placedAt < :end
+        """)
+    BigDecimal sumRevenueByStoreIds(@Param("tenantId") UUID tenantId,
+                                    @Param("storeIds") List<UUID> storeIds,
+                                    @Param("start") Instant start,
+                                    @Param("end") Instant end);
+
+    @Query("""
+        SELECT COUNT(o) FROM CustomerOrder o
+        WHERE o.tenant.id = :tenantId
+        AND o.store.id IN :storeIds
+        AND o.status <> 'CANCELLED'
+        AND o.placedAt >= :start AND o.placedAt < :end
+        """)
+    long countInPeriodByStoreIds(@Param("tenantId") UUID tenantId,
+                                 @Param("storeIds") List<UUID> storeIds,
+                                 @Param("start") Instant start,
+                                 @Param("end") Instant end);
+
+    @Query("""
+        SELECT o.store.id, o.store.code, o.store.name, COUNT(o), COALESCE(SUM(o.total), 0)
+        FROM CustomerOrder o
+        WHERE o.tenant.id = :tenantId
+        AND o.store.id IN :storeIds
+        AND o.status <> 'CANCELLED'
+        AND o.placedAt >= :start AND o.placedAt < :end
+        GROUP BY o.store.id, o.store.code, o.store.name
+        ORDER BY SUM(o.total) DESC
+        """)
+    List<Object[]> summarizeByStore(@Param("tenantId") UUID tenantId,
+                                    @Param("storeIds") List<UUID> storeIds,
+                                    @Param("start") Instant start,
+                                    @Param("end") Instant end);
 }

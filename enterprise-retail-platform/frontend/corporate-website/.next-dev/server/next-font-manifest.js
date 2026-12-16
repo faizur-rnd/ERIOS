@@ -1,0 +1,1 @@
+self.__NEXT_FONT_MANIFEST="{\"pages\":{},\"app\":{\"/app/applet/enterprise-retail-platform/frontend/corporate-website/src/app/layout\":[\"static/media/fb12bdfc6f99d938-s.p.woff2\"]},\"appUsingSizeAdjust\":true,\"pagesUsingSizeAdjust\":false}"

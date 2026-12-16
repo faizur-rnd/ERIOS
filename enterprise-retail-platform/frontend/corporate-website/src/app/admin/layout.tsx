@@ -6,12 +6,15 @@ import { usePathname } from "next/navigation";
 import { useTheme } from "next-themes";
 import {
   Award,
+  BarChart3,
   Briefcase,
   Building2,
   Calendar,
   ChevronLeft,
   ChevronRight,
+  CreditCard,
   FileText,
+  Flag,
   FolderOpen,
   Globe,
   Inbox,
@@ -36,23 +39,24 @@ import {
 import { cmsAdminApi } from "@/lib/cmsApi";
 import {
   type CmsAuthSession,
-  clearSession,
   getStoredSession,
   getUserRoles,
   hasAnyCmsRole,
   isSessionExpired,
+  logoutCmsSession,
   refreshCmsSession,
 } from "@/lib/cmsAuth";
-import { endCorporateSession } from "@/lib/corporateOidc";
 
 const ADMIN_NAV = [
   { label: "Dashboard", href: "/admin/dashboard", icon: LayoutDashboard },
+  { label: "Analytics", href: "/admin/analytics", icon: BarChart3 },
   { label: "Businesses", href: "/admin/businesses", icon: Building2 },
   { label: "Brands", href: "/admin/brands", icon: Award },
   { label: "Stores", href: "/admin/stores", icon: Store },
   { label: "Page Builder", href: "/admin/pages", icon: Layers },
   { label: "Schedule Calendar", href: "/admin/calendar", icon: Calendar },
   { label: "Modules", href: "/admin/modules", icon: SlidersHorizontal },
+  { label: "Feature Flags", href: "/admin/feature-flags", icon: Flag },
   { label: "News", href: "/admin/news", icon: Newspaper },
   { label: "Careers", href: "/admin/careers", icon: Briefcase },
   { label: "Media Library", href: "/admin/media", icon: FolderOpen },
@@ -66,6 +70,7 @@ const ADMIN_NAV = [
   { label: "Permissions", href: "/admin/permissions", icon: Lock },
   { label: "Access Reviews", href: "/admin/access-reviews", icon: UserCheck },
   { label: "Compliance", href: "/admin/compliance", icon: AlertTriangle },
+  { label: "Billing & Plans", href: "/admin/billing", icon: CreditCard },
   { label: "Settings", href: "/admin/settings", icon: Settings },
 ] as const;
 
@@ -96,7 +101,7 @@ export default function AdminLayout({
     let cancelled = false;
     async function verifySession() {
       let current = getStoredSession();
-      if (current && isSessionExpired(current)) {
+      if (!current || isSessionExpired(current)) {
         current = await refreshCmsSession();
       }
       if (cancelled) return;
@@ -140,8 +145,8 @@ export default function AdminLayout({
   const roles = getUserRoles(session);
   const primaryRole = roles[0] ?? "CMS_USER";
 
-  const handleLogout = () => {
-    clearSession();
+  const handleLogout = async () => {
+    await logoutCmsSession();
     window.location.href = "/admin/login";
   };
 

@@ -6,12 +6,18 @@ from typing import Any, Dict, List, Optional
 import structlog
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.auth import get_current_tenant
+from app.core.database import get_db
 from app.services.retrieval import RetrievalService
 
 router = APIRouter()
 logger = structlog.get_logger()
+
+
+def get_retrieval_service(db: AsyncSession = Depends(get_db)) -> RetrievalService:
+    return RetrievalService(db)
 
 
 class SearchRequest(BaseModel):
@@ -66,17 +72,15 @@ class RAGQueryResponse(BaseModel):
 async def search_documents(
     request: SearchRequest,
     tenant_id: str = Depends(get_current_tenant),
-    retrieval_service: RetrievalService = Depends(),
+    retrieval_service: RetrievalService = Depends(get_retrieval_service),
 ):
     """
     Search documents using vector similarity
     Tenant is extracted from validated JWT token
     """
     try:
-        # Add tenant_id to request for service layer
         request_dict = request.model_dump()
         request_dict["tenant_id"] = tenant_id
-        # Create a dynamic object with tenant_id
         from types import SimpleNamespace
         search_request = SimpleNamespace(**request_dict)
 
@@ -91,7 +95,7 @@ async def search_documents(
 async def rag_query(
     request: RAGQueryRequest,
     tenant_id: str = Depends(get_current_tenant),
-    retrieval_service: RetrievalService = Depends(),
+    retrieval_service: RetrievalService = Depends(get_retrieval_service),
 ):
     """
     Perform RAG query with LLM generation
@@ -114,7 +118,7 @@ async def rag_query(
 async def hybrid_search(
     request: SearchRequest,
     tenant_id: str = Depends(get_current_tenant),
-    retrieval_service: RetrievalService = Depends(),
+    retrieval_service: RetrievalService = Depends(get_retrieval_service),
 ):
     """
     Hybrid search combining vector and keyword search
@@ -137,7 +141,7 @@ async def hybrid_search(
 async def get_document_chunks(
     document_id: str,
     tenant_id: str = Depends(get_current_tenant),
-    retrieval_service: RetrievalService = Depends(),
+    retrieval_service: RetrievalService = Depends(get_retrieval_service),
 ):
     """Get all chunks for a document"""
     try:

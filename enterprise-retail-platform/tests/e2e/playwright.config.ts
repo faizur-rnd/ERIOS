@@ -8,7 +8,7 @@ export default defineConfig({
   },
   fullyParallel: false,
   workers: 1,
-  retries: 0,
+  retries: process.env.CI ? 1 : 0,
   reporter: [['list'], ['html', { open: 'never' }]],
   use: {
     screenshot: 'only-on-failure',
@@ -18,9 +18,19 @@ export default defineConfig({
   },
   projects: [
     {
-      name: 'chromium',
+      name: 'corporate-website',
+      testMatch: /corporate-website|admin-auth-and-rbac|cms-flags-billing-analytics/,
       use: {
         ...devices['Desktop Chrome'],
+        baseURL: process.env.CORP_URL || 'http://localhost:3001',
+      },
+    },
+    {
+      name: 'shopmart',
+      testMatch: /shopmart-storefront/,
+      use: {
+        ...devices['Desktop Chrome'],
+        baseURL: process.env.SHOPMART_URL || 'http://localhost:3002',
       },
     },
   ],

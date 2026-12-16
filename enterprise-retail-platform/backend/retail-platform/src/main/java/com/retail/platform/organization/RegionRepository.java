@@ -16,4 +16,6 @@ public interface RegionRepository extends JpaRepository<Region, UUID> {
 
     @Query("SELECT r FROM Region r WHERE r.isActive = true")
     List<Region> findByActiveTrue();
+
+    List<Region> findByTenantIdAndIsActiveTrue(UUID tenantId);
 }

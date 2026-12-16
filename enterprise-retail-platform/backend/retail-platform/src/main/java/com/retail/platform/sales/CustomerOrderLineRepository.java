@@ -22,4 +22,16 @@ public interface CustomerOrderLineRepository extends JpaRepository<CustomerOrder
         ORDER BY SUM(l.lineTotal) DESC
         """)
     List<Object[]> topProducts(@Param("tenantId") UUID tenantId, Pageable pageable);
+
+    @Query("""
+        SELECT l.productName, SUM(l.lineTotal), SUM(l.quantity)
+        FROM CustomerOrderLine l
+        WHERE l.tenant.id = :tenantId
+        AND l.order.store.id IN :storeIds
+        GROUP BY l.productName
+        ORDER BY SUM(l.lineTotal) DESC
+        """)
+    List<Object[]> topProductsByStoreIds(@Param("tenantId") UUID tenantId,
+                                         @Param("storeIds") List<UUID> storeIds,
+                                         Pageable pageable);
 }

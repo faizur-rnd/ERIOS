@@ -50,7 +50,7 @@ spring:
         enabled: false
       host: ${SPRING_REDIS_HOST:localhost}
       port: ${SPRING_REDIS_PORT:6379}
-      password: ${SPRING_REDIS_PASSWORD:?Set SPRING_REDIS_PASSWORD}
+      password: ${SPRING_REDIS_PASSWORD:}
       database: 0
       timeout: 5000ms
       lettuce:
@@ -63,8 +63,8 @@ spring:
   rabbitmq:
     host: ${SPRING_RABBITMQ_HOST:localhost}
     port: ${SPRING_RABBITMQ_PORT:5672}
-    username: ${SPRING_RABBITMQ_USERNAME:?Set SPRING_RABBITMQ_USERNAME}
-    password: ${SPRING_RABBITMQ_PASSWORD:?Set SPRING_RABBITMQ_PASSWORD}
+    username: ${SPRING_RABBITMQ_USERNAME:guest}
+    password: ${SPRING_RABBITMQ_PASSWORD:}
     virtual-host: /
     publisher-confirm-type: correlated
     publisher-returns: true
@@ -114,7 +114,8 @@ spring:
 # Server Configuration
 server:
   port: ${SERVER_PORT:8080}
-  address: 127.0.0.1
+  address: ${SERVER_ADDRESS:0.0.0.0}
+  shutdown: graceful
   servlet:
     context-path: /
     session:
@@ -125,7 +126,9 @@ server:
   forward-headers-strategy: native
   error:
     include-stacktrace: never
-    include-message: always
+    include-message: never
+
+spring.lifecycle.timeout-per-shutdown-phase: 30s
 
 # Actuator & Monitoring
 management:
@@ -139,6 +142,11 @@ management:
       show-details: when-authorized
       probes:
         enabled: true
+      group:
+        liveness:
+          include: ping
+        readiness:
+          include: db,diskSpace
     prometheus:
       enabled: true
   metrics:
@@ -150,7 +158,10 @@ management:
       environment: ${SPRING_PROFILES_ACTIVE:local}
   tracing:
     sampling:
-      probability: 1.0
+      probability: ${MANAGEMENT_TRACING_SAMPLE_RATE:1.0}
+  otlp:
+    tracing:
+      endpoint: ${OTEL_EXPORTER_OTLP_TRACES_ENDPOINT:http://localhost:4318/v1/traces}
 
 # Logging
 logging:
@@ -184,15 +195,25 @@ app:
   auth:
     registration:
       enabled: ${APP_AUTH_REGISTRATION_ENABLED:false}
+    native:
+      enabled: ${APP_AUTH_NATIVE_ENABLED:true}
+      jwt-secret: ${APP_AUTH_NATIVE_JWT_SECRET:}
+    keycloak:
+      enabled: ${APP_AUTH_KEYCLOAK_ENABLED:false}
+    cookie:
+      secure: ${APP_AUTH_COOKIE_SECURE:false}
+      same-site: ${APP_AUTH_COOKIE_SAME_SITE:Lax}
 
   # Security
   security:
+    rate-limit:
+      in-memory-fallback: ${APP_RATE_LIMIT_IN_MEMORY_FALLBACK:false}
     jwt:
       secret: ${APP_JWT_SECRET:}
       expiration: 3600000
       refresh-expiration: 604800000
     cors:
-      allowed-origins: ${APP_CORS_ALLOWED_ORIGINS:http://localhost:3000,http://localhost:3001}
+      allowed-origins: ${APP_CORS_ALLOWED_ORIGINS:http://localhost:3000,http://localhost:3001,http://localhost:3002}
       allowed-methods: GET,POST,PUT,PATCH,DELETE,OPTIONS
       allowed-headers: "*"
       allow-credentials: true
@@ -238,6 +259,14 @@ app:
       batch-size: 100
       retry-attempts: 3
       retry-delay: 5000
+
+  # Commercial SaaS Billing & Dunning
+  billing:
+    webhook-secret: ${BILLING_WEBHOOK_SECRET:}
+    dunning:
+      grace-days: ${BILLING_DUNNING_GRACE_DAYS:7}
+      max-retries: ${BILLING_DUNNING_MAX_RETRIES:3}
+      cron: ${BILLING_DUNNING_CRON:0 0 */6 * * *}
 
 # OpenAPI / Swagger
 springdoc:

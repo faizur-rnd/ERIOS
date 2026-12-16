@@ -1,0 +1,14 @@
+{
+  "name": "erios-workspace",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Root workspace entry point for the ERIOS Enterprise Retail Intelligence Platform",
+  "scripts": {
+    "postinstall": "[ -d enterprise-retail-platform/frontend/corporate-website/node_modules/next ] || npm --prefix enterprise-retail-platform/frontend/corporate-website install --no-audit --no-fund",
+    "dev": "([ -d enterprise-retail-platform/frontend/corporate-website/node_modules/next ] || npm --prefix enterprise-retail-platform/frontend/corporate-website install --no-audit --no-fund) && NODE_ENV=development npm --prefix enterprise-retail-platform/frontend/corporate-website run dev:preview",
+    "build": "NODE_ENV=production npm --prefix enterprise-retail-platform/frontend/corporate-website run build",
+    "lint": "npm --prefix enterprise-retail-platform/frontend/corporate-website run lint",
+    "type-check": "npm --prefix enterprise-retail-platform/frontend/corporate-website run type-check",
+    "start": "NODE_ENV=production npm --prefix enterprise-retail-platform/frontend/corporate-website run start -- -p 3000 -H 0.0.0.0"
+  }
+}

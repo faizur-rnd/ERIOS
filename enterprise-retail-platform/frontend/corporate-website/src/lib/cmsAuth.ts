@@ -47,7 +47,10 @@ export interface CmsAuthSession {
   permissions: string[];
 }
 
-const STORAGE_KEY = "corp_cms_session";
+// Keep access tokens strictly in module memory rather than Web Storage;
+// session persistence across page reloads uses the HttpOnly refresh_token cookie.
+let inMemorySession: CmsAuthSession | null = null;
+let pendingRefresh: Promise<CmsAuthSession | null> | null = null;
 
 function decodeJwtRoles(token: string): string[] {
   try {
@@ -67,28 +70,16 @@ function decodeJwtRoles(token: string): string[] {
 }
 
 export function getStoredSession(): CmsAuthSession | null {
-  if (typeof window === "undefined") return null;
-  try {
-    const raw = window.localStorage.getItem(STORAGE_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as CmsAuthSession;
-    if (!parsed?.accessToken) return null;
-    return parsed;
-  } catch {
-    return null;
-  }
+  return inMemorySession;
 }
 
 export function saveSession(session: CmsAuthSession): void {
-  if (typeof window === "undefined") return;
-  window.localStorage.setItem(STORAGE_KEY, JSON.stringify(session));
+  inMemorySession = session;
   cmsAdminApi.setToken(session.accessToken);
 }
 
 export function clearSession(): void {
-  if (typeof window !== "undefined") {
-    window.localStorage.removeItem(STORAGE_KEY);
-  }
+  inMemorySession = null;
   cmsAdminApi.setToken(null);
 }
 
@@ -161,43 +152,64 @@ export async function loginWithCredentials(
 }
 
 export async function refreshCmsSession(): Promise<CmsAuthSession | null> {
-  const existing = getStoredSession();
-  try {
-    const res = await axios.post<{
-      data: { accessToken: string; expiresIn?: number; user?: CmsAuthUser; permissions?: string[] };
-    }>("/api/auth/refresh", {}, { withCredentials: true });
-    const payload = res.data.data;
-    if (!payload?.accessToken) {
+  if (pendingRefresh) {
+    return pendingRefresh;
+  }
+
+  pendingRefresh = (async () => {
+    const existing = inMemorySession;
+    try {
+      const res = await axios.post<{
+        data: { accessToken: string; expiresIn?: number; user?: CmsAuthUser; permissions?: string[] };
+      }>("/api/auth/refresh", {}, { withCredentials: true });
+      const payload = res.data.data;
+      if (!payload?.accessToken) {
+        clearSession();
+        return null;
+      }
+      const next: CmsAuthSession = {
+        accessToken: payload.accessToken,
+        expiresAt: Date.now() + (payload.expiresIn ?? 900) * 1000,
+        user: payload.user
+          ? {
+              ...payload.user,
+              roles: Array.from(
+                new Set([
+                  ...(payload.user.roles ?? []),
+                  ...decodeJwtRoles(payload.accessToken),
+                ]),
+              ),
+            }
+          : existing?.user ?? {
+              username: "cms-user",
+              roles: decodeJwtRoles(payload.accessToken),
+            },
+        permissions: payload.permissions ?? existing?.permissions ?? [],
+      };
+      saveSession(next);
+      return next;
+    } catch {
       clearSession();
       return null;
+    } finally {
+      pendingRefresh = null;
     }
-    const next: CmsAuthSession = {
-      accessToken: payload.accessToken,
-      expiresAt: Date.now() + (payload.expiresIn ?? 900) * 1000,
-      user: payload.user ?? existing?.user ?? { username: "cms-user", roles: decodeJwtRoles(payload.accessToken) },
-      permissions: payload.permissions ?? existing?.permissions ?? [],
-    };
-    saveSession(next);
-    return next;
-  } catch {
-    clearSession();
-    return null;
-  }
+  })();
+
+  return pendingRefresh;
 }
 
 export async function logoutCmsSession(): Promise<void> {
-  const session = getStoredSession();
+  const session = inMemorySession;
   try {
-    if (session?.accessToken) {
-      await axios.post(
-        "/api/auth/logout",
-        {},
-        {
-          headers: { Authorization: `Bearer ${session.accessToken}` },
-          withCredentials: true,
-        },
-      );
-    }
+    await axios.post(
+      "/api/auth/logout",
+      {},
+      {
+        headers: session?.accessToken ? { Authorization: `Bearer ${session.accessToken}` } : undefined,
+        withCredentials: true,
+      },
+    );
   } catch {
     // Best-effort server logout
   } finally {

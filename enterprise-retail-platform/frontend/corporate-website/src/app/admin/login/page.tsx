@@ -1,11 +1,11 @@
 "use client";
 
-import { useState } from "react";
-import { useSearchParams } from "next/navigation";
-import { Suspense } from "react";
-import { loginWithCredentials, clearSession } from "@/lib/cmsAuth";
+import { Suspense, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { loginWithCredentials } from "@/lib/cmsAuth";
 
 function AdminLoginForm() {
+  const router = useRouter();
   const params = useSearchParams();
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
@@ -19,10 +19,12 @@ function AdminLoginForm() {
 
     try {
       await loginWithCredentials(username, password);
-      const next = params.get("next") ?? "/admin/dashboard";
-      window.location.href = next;
-    } catch (err: any) {
-      setError(err.message || "Login failed. Please check your credentials.");
+      const rawNext = params.get("next") ?? "/admin/dashboard";
+      const safeNext = rawNext.startsWith("/") && !rawNext.startsWith("//") ? rawNext : "/admin/dashboard";
+      router.replace(safeNext);
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : "Login failed. Please check your credentials.";
+      setError(msg);
     } finally {
       setLoading(false);
     }

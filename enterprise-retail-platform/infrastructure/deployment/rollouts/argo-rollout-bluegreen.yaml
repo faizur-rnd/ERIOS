@@ -1,0 +1,112 @@
+apiVersion: argoproj.io/v1alpha1
+kind: AnalysisTemplate
+metadata:
+  name: erios-frontend-readiness
+  namespace: erios-prod
+spec:
+  args:
+    - name: service-name
+  metrics:
+    - name: preview-health
+      count: 3
+      interval: 15s
+      successCondition: result.status == "ok"
+      failureLimit: 1
+      provider:
+        web:
+          url: "http://{{args.service-name}}.erios-prod.svc.cluster.local:3000/api/health"
+          jsonPath: "{$.status}"
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Rollout
+metadata:
+  name: erios-corporate-website
+  namespace: erios-prod
+spec:
+  replicas: 2
+  revisionHistoryLimit: 5
+  selector:
+    matchLabels:
+      app: erios-corporate-website
+  strategy:
+    blueGreen:
+      activeService: erios-corporate-website-active
+      previewService: erios-corporate-website-preview
+      autoPromotionEnabled: false
+      scaleDownDelaySeconds: 60
+      prePromotionAnalysis:
+        templates:
+          - templateName: erios-frontend-readiness
+        args:
+          - name: service-name
+            value: erios-corporate-website-preview
+  template:
+    metadata:
+      labels:
+        app: erios-corporate-website
+    spec:
+      terminationGracePeriodSeconds: 30
+      containers:
+        - name: corporate-website
+          image: ghcr.io/erios/corporate-website:stable
+          ports:
+            - containerPort: 3000
+          readinessProbe:
+            httpGet:
+              path: /api/ready
+              port: 3000
+            initialDelaySeconds: 10
+            periodSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /api/health
+              port: 3000
+            initialDelaySeconds: 15
+            periodSeconds: 10
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Rollout
+metadata:
+  name: erios-shopmart
+  namespace: erios-prod
+spec:
+  replicas: 2
+  revisionHistoryLimit: 5
+  selector:
+    matchLabels:
+      app: erios-shopmart
+  strategy:
+    blueGreen:
+      activeService: erios-shopmart-active
+      previewService: erios-shopmart-preview
+      autoPromotionEnabled: false
+      scaleDownDelaySeconds: 60
+      prePromotionAnalysis:
+        templates:
+          - templateName: erios-frontend-readiness
+        args:
+          - name: service-name
+            value: erios-shopmart-preview
+  template:
+    metadata:
+      labels:
+        app: erios-shopmart
+    spec:
+      terminationGracePeriodSeconds: 30
+      containers:
+        - name: shopmart
+          image: ghcr.io/erios/shopmart:stable
+          ports:
+            - containerPort: 3002
+          readinessProbe:
+            httpGet:
+              path: /api/ready
+              port: 3002
+            initialDelaySeconds: 10
+            periodSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /api/health
+              port: 3002
+            initialDelaySeconds: 15
+            periodSeconds: 10

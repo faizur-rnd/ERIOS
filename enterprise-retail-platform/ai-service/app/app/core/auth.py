@@ -84,13 +84,21 @@ def get_jwks_client() -> JWKSClient:
     return _jwks_client
 
 
+def _derive_hs256_key(secret: str) -> bytes:
+    """Match Java's 32-byte zero-padded HMAC-SHA256 key derivation."""
+    raw = secret.encode("utf-8")
+    if len(raw) < 32:
+        raw = raw + b"\x00" * (32 - len(raw))
+    return raw
+
+
 async def decode_and_validate_token(
     credentials: Optional[HTTPAuthorizationCredentials] = Depends(security),
     jwks_client: JWKSClient = Depends(get_jwks_client),
 ) -> TokenData:
     """
-    Decode and validate JWT token using JWKS from Keycloak.
-    Extracts tenant_id and roles from token claims.
+    Decode and validate JWT token.
+    Supports Native IAM HS256 tokens, Dev fallback HS256 tokens, and Keycloak RS256 JWKS tokens.
     """
     if credentials is None:
         raise HTTPException(
@@ -101,58 +109,71 @@ async def decode_and_validate_token(
     token = credentials.credentials
 
     try:
-        # Get unverified header to find key ID
         unverified_header = jwt.get_unverified_header(token)
-        kid = unverified_header.get("kid")
+        unverified_claims = jwt.get_unverified_claims(token)
+        alg = unverified_header.get("alg", "")
+        unverified_iss = unverified_claims.get("iss", "")
 
-        if not kid:
-            logger.warning("token_missing_kid")
-            raise HTTPException(
-                status_code=status.HTTP_401_UNAUTHORIZED,
-                detail="Invalid token: missing key ID",
+        # 1. Native IAM / Dev HS256 token path
+        if alg.startswith("HS") or unverified_iss in ("retail-platform-native", "retail-platform-dev"):
+            hs_secret = settings.APP_AUTH_NATIVE_JWT_SECRET or settings.SECRET_KEY
+            if not hs_secret:
+                raise HTTPException(
+                    status_code=status.HTTP_401_UNAUTHORIZED,
+                    detail="Token verification secret is not configured",
+                )
+            payload = jwt.decode(
+                token,
+                _derive_hs256_key(hs_secret),
+                algorithms=["HS256"],
+                options={
+                    "verify_signature": True,
+                    "verify_exp": True,
+                    "verify_iat": True,
+                    "verify_aud": False,
+                    "verify_iss": False,
+                },
+            )
+        else:
+            # 2. Keycloak RS256 JWKS path
+            kid = unverified_header.get("kid")
+            if not kid:
+                logger.warning("token_missing_kid")
+                raise HTTPException(
+                    status_code=status.HTTP_401_UNAUTHORIZED,
+                    detail="Invalid token: missing key ID",
+                )
+
+            jwk = await jwks_client.get_or_fetch_key(kid)
+            if not jwk:
+                logger.warning("jwk_not_found", kid=kid)
+                raise HTTPException(
+                    status_code=status.HTTP_401_UNAUTHORIZED,
+                    detail="Invalid token: signing key not found",
+                )
+
+            public_key = jose_jwk.construct(jwk, algorithm="RS256").to_pem()
+            issuer = getattr(settings, "SPRING_SECURITY_OAUTH2_ISSUER_URI", None)
+            if not issuer:
+                issuer = jwks_client.jwk_set_uri.replace("/protocol/openid-connect/certs", "")
+
+            payload = jwt.decode(
+                token,
+                public_key,
+                algorithms=["RS256"],
+                audience="retail-platform",
+                issuer=issuer,
+                options={
+                    "verify_signature": True,
+                    "verify_exp": True,
+                    "verify_iat": True,
+                    "verify_aud": True,
+                    "verify_iss": True,
+                },
             )
 
-        # Get the signing key from JWKS
-        jwk = await jwks_client.get_or_fetch_key(kid)
-        if not jwk:
-            logger.warning("jwk_not_found", kid=kid)
-            raise HTTPException(
-                status_code=status.HTTP_401_UNAUTHORIZED,
-                detail="Invalid token: signing key not found",
-            )
-
-        # Convert JWK to PEM format for python-jose
-        # JWK format: {"kty": "RSA", "e": "AQAB", "n": "...", "kid": "..."}
-        public_key = jose_jwk.construct(jwk, algorithm="RS256").to_pem()
-
-        # Get issuer from settings or use Keycloak default
-        issuer = getattr(settings, "SPRING_SECURITY_OAUTH2_ISSUER_URI", None)
-        if not issuer:
-            # Extract issuer from JWK set URI
-            issuer = jwks_client.jwk_set_uri.replace("/protocol/openid-connect/certs", "")
-
-        # Decode and validate token
-        payload = jwt.decode(
-            token,
-            public_key,
-            algorithms=["RS256"],
-            audience="retail-platform",  # Expected audience
-            issuer=issuer,
-            options={
-                "verify_signature": True,
-                "verify_exp": True,
-                "verify_iat": True,
-                "verify_aud": True,
-                "verify_iss": True,
-            },
-        )
-
-        # Extract tenant_id from token claims
-        # Keycloak typically puts tenant in "tenant_id" or "org_id" claim
         tenant_id = payload.get("tenant_id") or payload.get("org_id") or payload.get("organization_id")
-
         if not tenant_id:
-            # Check if tenant is in a custom claim
             for claim_key in ["tenant_id", "org_id", "organization_id", "x-tenant-id"]:
                 if claim_key in payload:
                     tenant_id = payload[claim_key]
@@ -165,32 +186,36 @@ async def decode_and_validate_token(
                 detail="Invalid token: tenant_id claim not found",
             )
 
-        # Extract roles from realm_access and resource_access
-        roles = []
-        if "realm_access" in payload and "roles" in payload["realm_access"]:
-            roles.extend(payload["realm_access"]["roles"])
-        if "resource_access" in payload:
+        roles: list[str] = []
+        if "realm_access" in payload and isinstance(payload["realm_access"], dict):
+            roles.extend(payload["realm_access"].get("roles", []))
+        if isinstance(payload.get("roles"), list):
+            roles.extend(payload["roles"])
+        if "resource_access" in payload and isinstance(payload["resource_access"], dict):
             for client_roles in payload["resource_access"].values():
-                if "roles" in client_roles:
+                if isinstance(client_roles, dict) and "roles" in client_roles:
                     roles.extend(client_roles["roles"])
+        roles = list(dict.fromkeys(roles))
 
-        # Extract scopes from scope claim
-        scopes = []
+        scopes: list[str] = []
         if "scope" in payload:
-            scopes = payload["scope"].split() if isinstance(payload["scope"], str) else payload["scope"]
+            scopes = payload["scope"].split() if isinstance(payload["scope"], str) else list(payload["scope"])
+        if isinstance(payload.get("permissions"), list):
+            scopes.extend(payload["permissions"])
+        scopes = list(dict.fromkeys(scopes))
 
         token_data = TokenData(
-            sub=payload.get("sub", ""),
-            tenant_id=tenant_id,
+            sub=str(payload.get("sub", "")),
+            tenant_id=str(tenant_id),
             roles=roles,
             scopes=scopes,
-            exp=payload.get("exp", 0),
-            iat=payload.get("iat", 0),
-            iss=payload.get("iss", ""),
+            exp=int(payload.get("exp", 0)),
+            iat=int(payload.get("iat", 0)),
+            iss=str(payload.get("iss", "")),
             aud=payload.get("aud", ""),
         )
 
-        logger.debug("token_validated", tenant_id=tenant_id, sub=token_data.sub, roles=roles)
+        logger.debug("token_validated", tenant_id=token_id_str(token_data.tenant_id), sub=token_data.sub, roles=roles)
         return token_data
 
     except HTTPException:
@@ -213,6 +238,10 @@ async def decode_and_validate_token(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Token validation failed",
         )
+
+
+def token_id_str(tenant_id: str) -> str:
+    return str(tenant_id)
 
 
 async def get_current_tenant(

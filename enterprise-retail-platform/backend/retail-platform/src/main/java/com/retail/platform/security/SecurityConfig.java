@@ -1,26 +1,32 @@
 package com.retail.platform.security;
 
+import com.nimbusds.jwt.SignedJWT;
 import com.retail.platform.auth.DevAuthService;
 import com.retail.platform.auth.NativeAuthService;
 import com.retail.platform.auth.RateLimitService;
-import com.retail.platform.tenancy.TenantContext;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.context.annotation.Primary;
+import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
+import org.springframework.security.config.annotation.web.configurers.HeadersConfigurer;
 import org.springframework.security.config.http.SessionCreationPolicy;
+import org.springframework.security.oauth2.jwt.BadJwtException;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
+import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
 import org.springframework.security.oauth2.server.resource.web.authentication.BearerTokenAuthenticationFilter;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
+import org.springframework.security.web.header.writers.ReferrerPolicyHeaderWriter;
 import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.CorsConfigurationSource;
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 
+import java.text.ParseException;
 import java.util.Arrays;
 import java.util.List;
 
@@ -52,18 +58,43 @@ public class SecurityConfig {
     @Value("${app.security.cors.max-age:3600}")
     private long maxAge;
 
+    @Value("${spring.security.oauth2.resourceserver.jwt.jwk-set-uri:}")
+    private String jwkSetUri;
+
+    @Value("${app.auth.keycloak.enabled:false}")
+    private boolean keycloakEnabled;
+
     @Bean
     public SecurityFilterChain filterChain(HttpSecurity http) throws Exception {
         http
             .cors(cors -> cors.configurationSource(corsConfigurationSource()))
             .csrf(csrf -> csrf.disable())
             .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+            .headers(headers -> headers
+                .httpStrictTransportSecurity(hsts -> hsts
+                    .includeSubDomains(true)
+                    .maxAgeInSeconds(31536000))
+                .contentTypeOptions(Customizer.withDefaults())
+                .frameOptions(HeadersConfigurer.FrameOptionsConfig::deny)
+                .referrerPolicy(referrer -> referrer
+                    .policy(ReferrerPolicyHeaderWriter.ReferrerPolicy.STRICT_ORIGIN_WHEN_CROSS_ORIGIN))
+                .contentSecurityPolicy(csp -> csp
+                    .policyDirectives("default-src 'self'; frame-ancestors 'none'; base-uri 'self'"))
+                .permissionsPolicy(permissions -> permissions
+                    .policy("camera=(), microphone=(), geolocation=()"))
+            )
             .authorizeHttpRequests(auth -> auth
-                // Public endpoints
-                .requestMatchers("/api/auth/login", "/api/auth/refresh",
-                    "/api/auth/forgot-password", "/api/auth/register").permitAll()
+                // Public auth & storefront/CMS endpoints
+                .requestMatchers(
+                    "/api/auth/login",
+                    "/api/auth/refresh",
+                    "/api/auth/forgot-password",
+                    "/api/auth/reset-password",
+                    "/api/auth/register"
+                ).permitAll()
                 .requestMatchers("/api/public/**", "/api/cms/public/**").permitAll()
-                .requestMatchers("/actuator/health", "/actuator/info", "/error").permitAll()
+                .requestMatchers("/api/billing/webhooks/**").permitAll()
+                .requestMatchers("/actuator/health", "/actuator/health/**", "/actuator/info", "/actuator/prometheus", "/error").permitAll()
 
                 // Swagger/OpenAPI
                 .requestMatchers("/v3/api-docs/**", "/swagger-ui/**", "/swagger-ui.html").permitAll()
@@ -72,7 +103,7 @@ public class SecurityConfig {
                 .requestMatchers("/api/auth/**").authenticated()
                 .requestMatchers("/api/stores/**").authenticated()
                 .requestMatchers("/api/cms/admin/**").authenticated()
-                .requestMatchers("/api/admin/**").hasRole("TENANT_ADMIN")
+                .requestMatchers("/api/admin/**").hasAnyRole("TENANT_ADMIN", "PLATFORM_SUPER_ADMIN")
                 .requestMatchers("/api/platform/**").hasRole("PLATFORM_SUPER_ADMIN")
                 .anyRequest().authenticated()
             )
@@ -102,15 +133,47 @@ public class SecurityConfig {
     }
 
     @Bean
-    @ConditionalOnProperty(name = "app.auth.dev-fallback.enabled", havingValue = "true")
-    public JwtDecoder devJwtDecoder(DevAuthService devAuthService) {
-        return devAuthService.buildJwtDecoder();
+    @Primary
+    public JwtDecoder jwtDecoder() {
+        JwtDecoder nativeDecoder = nativeAuthService.isEnabled() ? nativeAuthService.buildJwtDecoder() : null;
+        JwtDecoder devDecoder = devAuthService.isEnabled() ? devAuthService.buildJwtDecoder() : null;
+        JwtDecoder keycloakDecoder = (keycloakEnabled && jwkSetUri != null && !jwkSetUri.isBlank())
+            ? NimbusJwtDecoder.withJwkSetUri(jwkSetUri).build()
+            : null;
+
+        return token -> {
+            String issuer = extractUnverifiedIssuer(token);
+            if ("retail-platform-native".equals(issuer)) {
+                if (nativeDecoder == null) {
+                    throw new BadJwtException("Native IAM token issuer is disabled");
+                }
+                return nativeDecoder.decode(token);
+            }
+            if ("retail-platform-dev".equals(issuer)) {
+                if (devDecoder == null) {
+                    throw new BadJwtException("Dev fallback token issuer is disabled");
+                }
+                return devDecoder.decode(token);
+            }
+            if (keycloakDecoder != null) {
+                return keycloakDecoder.decode(token);
+            }
+            if (nativeDecoder != null) {
+                return nativeDecoder.decode(token);
+            }
+            if (devDecoder != null) {
+                return devDecoder.decode(token);
+            }
+            throw new BadJwtException("No active JWT decoder available for token issuer");
+        };
     }
 
-    @Bean
-    @ConditionalOnProperty(name = "app.auth.native.enabled", havingValue = "true")
-    public JwtDecoder nativeJwtDecoder(NativeAuthService nativeAuthService) {
-        return nativeAuthService.buildJwtDecoder();
+    private String extractUnverifiedIssuer(String token) {
+        try {
+            return SignedJWT.parse(token).getJWTClaimsSet().getIssuer();
+        } catch (ParseException e) {
+            return null;
+        }
     }
 
     @Bean

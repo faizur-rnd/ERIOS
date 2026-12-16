@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import { Shield, AlertTriangle, Plus, FileText, ChevronDown, ChevronUp } from "lucide-react";
 import { cmsAdminApi } from "@/lib/cmsApi";
 import { LoadingSkeleton } from "@/components/common/LoadingSkeleton";
@@ -40,7 +40,7 @@ export default function AdminCompliancePage() {
   const [showCreatePolicy, setShowCreatePolicy] = useState(false);
   const [showCreateRisk, setShowCreateRisk] = useState(false);
 
-  const loadData = async () => {
+  const loadData = useCallback(async () => {
     setLoading(true);
     if (activeTab === "policies") {
       const data = await cmsAdminApi.listPolicies?.();
@@ -50,11 +50,11 @@ export default function AdminCompliancePage() {
       setRisks(data ?? []);
     }
     setLoading(false);
-  };
+  }, [activeTab]);
 
   useEffect(() => {
     loadData();
-  }, [activeTab, loadData]);
+  }, [loadData]);
 
   const getStatusBadge = (status: string) => {
     const variants: Record<string, string> = {

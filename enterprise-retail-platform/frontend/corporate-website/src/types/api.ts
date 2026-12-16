@@ -215,3 +215,150 @@ export interface CmsAuthUser {
   roles: string[];
   permissions: string[];
 }
+
+export interface FeatureFlagViewDto {
+  id: string;
+  flagKey: string;
+  name: string;
+  description?: string;
+  category: string;
+  defaultEnabled: boolean;
+  defaultRolloutPercentage: number;
+  environmentScope: string;
+  hasTenantOverride: boolean;
+  tenantEnabled?: boolean | null;
+  tenantRolloutPercentage?: number | null;
+  reason?: string | null;
+  effectiveEnabled: boolean;
+  updatedAt?: string;
+}
+
+export interface AnalyticsOrgScopesDto {
+  tenantId: string;
+  countries: Array<{ id: string; code: string; name: string }>;
+  regions: Array<{ id: string; code: string; name: string; countryId: string }>;
+  legalEntities: Array<{ id: string; code: string; name: string }>;
+  stores: Array<{
+    id: string;
+    code: string;
+    name: string;
+    storeType: string;
+    regionId: string;
+    legalEntityId: string;
+  }>;
+}
+
+export interface ScopedAnalyticsSummaryDto {
+  tenantId: string;
+  scopeType: "TENANT" | "COUNTRY" | "REGION" | "LEGAL_ENTITY" | "STORE";
+  scopeId?: string | null;
+  accessibleStoreCount: number;
+  periodStart: string;
+  periodEnd: string;
+  totalRevenue: number;
+  totalOrders: number;
+  averageOrderValue: number;
+  salesTrend: Array<{ date: string; value: number }>;
+  topProducts: Array<{ name: string; value: number; quantity: number }>;
+  storeComparisons: Array<{
+    storeId: string;
+    storeCode: string;
+    storeName: string;
+    orderCount: number;
+    revenue: number;
+    averageOrderValue: number;
+  }>;
+  source: string;
+  generatedAt: string;
+}
+
+export interface BillingPlanDto {
+  id: string;
+  code: string;
+  name: string;
+  description?: string;
+  planType: string;
+  active: boolean;
+  monthlyPrice: number;
+  annualPrice: number;
+  currencyCode: string;
+}
+
+export interface SubscriptionDto {
+  id: string;
+  tenantId: string;
+  plan?: BillingPlanDto;
+  status: "TRIALING" | "ACTIVE" | "PAST_DUE" | "CANCELLED" | "EXPIRED" | "PAUSED" | "SUSPENDED";
+  billingCycle: "MONTHLY" | "ANNUAL";
+  currentPeriodStart: string;
+  currentPeriodEnd: string;
+  trialEndsAt?: string | null;
+  cancelledAt?: string | null;
+  cancelAtPeriodEnd: boolean;
+  quantity: number;
+  currencyCode: string;
+  dunningRetryCount?: number;
+  gracePeriodEndsAt?: string | null;
+  lastDunningAt?: string | null;
+}
+
+export interface BillingInvoiceDto {
+  id: string;
+  invoiceNumber: string;
+  status: "DRAFT" | "OPEN" | "PAID" | "VOID" | "UNCOLLECTIBLE";
+  billingPeriodStart: string;
+  billingPeriodEnd: string;
+  subtotal: number;
+  taxAmount: number;
+  totalAmount: number;
+  currencyCode: string;
+  dueDate?: string | null;
+  paidAt?: string | null;
+}
+
+export interface BillingPaymentDto {
+  id: string;
+  amount: number;
+  currencyCode: string;
+  status: string;
+  paymentMethod?: string | null;
+  paymentProvider?: string | null;
+  providerPaymentId?: string | null;
+  failureMessage?: string | null;
+  processedAt?: string | null;
+  createdAt: string;
+}
+
+export interface EntitlementDto {
+  id: string;
+  featureCode: string;
+  featureName?: string;
+  granted: boolean;
+  expiresAt?: string | null;
+}
+
+export interface QuotaDto {
+  id: string;
+  quotaCode: string;
+  quotaName?: string;
+  limitValue: number;
+  periodType: string;
+  enforcementAction: string;
+}
+
+export interface BillingUsageSummaryDto {
+  subscription: SubscriptionDto | null;
+  entitlements: EntitlementDto[];
+  quotas: QuotaDto[];
+  usage: Record<
+    string,
+    {
+      quotaCode: string;
+      quotaName: string;
+      limit: number;
+      used: number;
+      remaining: number;
+      utilizationPercent: number;
+    }
+  >;
+}

@@ -1,18 +1,32 @@
 """
 AI Intelligence Service for Enterprise Retail Platform
 """
+import os
+import time
 from contextlib import asynccontextmanager
 
 import structlog
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from prometheus_client import CONTENT_TYPE_LATEST, Counter, Histogram, generate_latest
 
 from app.api.v1.router import api_router
 from app.core.config import settings
 from app.core.database import close_db, init_db
 from app.core.redis import close_redis, init_redis
 from app.services.audit import audit_service
+
+HTTP_REQUEST_COUNT = Counter(
+    "erios_ai_http_requests_total",
+    "Total HTTP requests processed by the AI service",
+    ["method", "path", "status"],
+)
+HTTP_REQUEST_LATENCY = Histogram(
+    "erios_ai_http_request_duration_seconds",
+    "HTTP request duration in seconds for the AI service",
+    ["method", "path"],
+)
 
 structlog.configure(
     processors=[
@@ -83,14 +97,25 @@ app.add_middleware(
 
 
 @app.middleware("http")
-async def add_request_id(request: Request, call_next):
-    """Add request ID to all responses"""
+async def add_request_id_and_metrics(request: Request, call_next):
+    """Add request ID to responses and record Prometheus HTTP metrics."""
     import uuid
-    request_id = str(uuid.uuid4())
+
+    request_id = request.headers.get("X-Request-ID") or str(uuid.uuid4())
     request.state.request_id = request_id
-    response = await call_next(request)
-    response.headers["X-Request-ID"] = request_id
-    return response
+    started = time.perf_counter()
+    status_code = 500
+    try:
+        response = await call_next(request)
+        status_code = response.status_code
+        response.headers["X-Request-ID"] = request_id
+        return response
+    finally:
+        elapsed = time.perf_counter() - started
+        route = request.scope.get("route")
+        route_path = getattr(route, "path", request.url.path)
+        HTTP_REQUEST_COUNT.labels(request.method, route_path, str(status_code)).inc()
+        HTTP_REQUEST_LATENCY.labels(request.method, route_path).observe(elapsed)
 
 
 @app.middleware("http")
@@ -147,6 +172,32 @@ async def readiness_check():
     }
 
 
+@app.get("/metrics", include_in_schema=False)
+async def prometheus_metrics():
+    """Expose Prometheus telemetry for internal cluster scraping."""
+    return Response(content=generate_latest(), media_type=CONTENT_TYPE_LATEST)
+
+
+def _configure_opentelemetry(fastapi_app: FastAPI) -> None:
+    if not os.getenv("OTEL_EXPORTER_OTLP_ENDPOINT"):
+        return
+    try:
+        from opentelemetry import trace
+        from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExporter
+        from opentelemetry.instrumentation.fastapi import FastAPIInstrumentor
+        from opentelemetry.sdk.resources import Resource
+        from opentelemetry.sdk.trace import TracerProvider
+        from opentelemetry.sdk.trace.export import BatchSpanProcessor
+
+        provider = TracerProvider(resource=Resource.create({"service.name": "erios-ai-service"}))
+        provider.add_span_processor(BatchSpanProcessor(OTLPSpanExporter()))
+        trace.set_tracer_provider(provider)
+        FastAPIInstrumentor.instrument_app(fastapi_app)
+    except Exception as exc:
+        logger.warning("otel_init_skipped", reason=str(exc))
+
+
+_configure_opentelemetry(app)
 app.include_router(api_router, prefix="/api/v1")
 
 

@@ -302,7 +302,7 @@ public class CmsAdminController {
     // ==================== STORES ====================
 
     @GetMapping("/stores")
-    @PreAuthorize("hasAnyRole('CMS_ADMIN','CMS_EDITOR','CMS_REVIEWER','CMS_PUBLISHER','TENANT_ADMIN','BRAND_MANAGER')")
+    @PreAuthorize("hasAnyRole('CMS_ADMIN','CMS_EDITOR','CMS_REVIEWER','CMS_PUBLISHER','TENANT_ADMIN','BRAND_MANAGER','PLATFORM_SUPER_ADMIN','SUPER_ADMIN','ADMIN')")
     public ResponseEntity<ApiResponse<List<CmsStoreProfile>>> listAllStoreProfiles() {
         return ResponseEntity.ok(ApiResponse.success(
             storeProfileRepository.findAll().stream()
@@ -312,7 +312,7 @@ public class CmsAdminController {
     }
 
     @PostMapping("/stores")
-    @PreAuthorize("hasAnyRole('CMS_ADMIN','CMS_EDITOR','TENANT_ADMIN','BRAND_MANAGER')")
+    @PreAuthorize("hasAnyRole('CMS_ADMIN','CMS_EDITOR','TENANT_ADMIN','BRAND_MANAGER','PLATFORM_SUPER_ADMIN','SUPER_ADMIN','ADMIN')")
     public ResponseEntity<ApiResponse<CmsStoreProfile>> createStoreProfile(
             @Valid @RequestBody CmsStoreProfile payload) {
         payload.setId(null);
@@ -323,7 +323,7 @@ public class CmsAdminController {
     }
 
     @PutMapping("/stores/{id}")
-    @PreAuthorize("hasAnyRole('CMS_ADMIN','CMS_EDITOR','TENANT_ADMIN','BRAND_MANAGER')")
+    @PreAuthorize("hasAnyRole('CMS_ADMIN','CMS_EDITOR','TENANT_ADMIN','BRAND_MANAGER','PLATFORM_SUPER_ADMIN','SUPER_ADMIN','ADMIN')")
     public ResponseEntity<ApiResponse<CmsStoreProfile>> updateStoreProfile(
             @PathVariable UUID id, @Valid @RequestBody CmsStoreProfile payload) {
         CmsStoreProfile existing = storeProfileRepository.findById(id)

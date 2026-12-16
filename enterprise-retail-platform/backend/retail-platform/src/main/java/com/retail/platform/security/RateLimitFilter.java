@@ -27,6 +27,13 @@ public class RateLimitFilter extends OncePerRequestFilter {
         String path = request.getRequestURI();
         String method = request.getMethod();
 
+        if (containsSuspiciousTraversalOrNullByte(path, request.getQueryString())) {
+            response.setStatus(HttpStatus.BAD_REQUEST.value());
+            response.setContentType("application/json");
+            response.getWriter().write("{\"error\":\"BAD_REQUEST\",\"message\":\"Rejected unsafe request path or query\"}");
+            return;
+        }
+
         // Define rate limit rules
         RateLimitRule rule = getRateLimitRule(path, method);
         if (rule != null) {
@@ -37,8 +44,8 @@ public class RateLimitFilter extends OncePerRequestFilter {
                 response.setStatus(HttpStatus.TOO_MANY_REQUESTS.value());
                 response.setContentType("application/json");
                 response.getWriter().write(String.format(
-                    "{\"error\":\"RATE_LIMIT_EXCEEDED\",\"message\":\"%s\",\"limit\":%d,\"window\":%d}",
-                    e.getMessage(), e.getLimit(), e.getWindowSeconds()
+                    "{\"error\":\"RATE_LIMIT_EXCEEDED\",\"message\":\"Too many requests\",\"limit\":%d,\"window\":%d}",
+                    e.getLimit(), e.getWindowSeconds()
                 ));
                 return;
             } catch (RateLimitService.RateLimitUnavailableException e) {
@@ -59,39 +66,64 @@ public class RateLimitFilter extends OncePerRequestFilter {
         filterChain.doFilter(request, response);
     }
 
+    private static boolean containsSuspiciousTraversalOrNullByte(String path, String query) {
+        String combined = (path != null ? path : "") + "?" + (query != null ? query : "");
+        String lower = combined.toLowerCase();
+        return lower.contains("../")
+            || lower.contains("..\\")
+            || lower.contains("%2e%2e")
+            || lower.contains("%00")
+            || combined.indexOf('\0') >= 0;
+    }
+
     private RateLimitRule getRateLimitRule(String path, String method) {
-        // Auth endpoints - stricter limits
+        // Auth endpoints - stricter limits against brute-force & enumeration
         if (path.startsWith("/api/auth/login")) {
-            return new RateLimitRule("auth:login", 10, 60); // 10 per minute
+            return new RateLimitRule("auth:login", 10, 60);
+        }
+        if (path.startsWith("/api/auth/forgot-password")
+            || path.startsWith("/api/auth/reset-password")
+            || path.startsWith("/api/auth/register")) {
+            return new RateLimitRule("auth:sensitive", 10, 60);
         }
         if (path.startsWith("/api/auth/refresh")) {
-            return new RateLimitRule("auth:refresh", 30, 60); // 30 per minute
+            return new RateLimitRule("auth:refresh", 30, 60);
         }
         if (path.startsWith("/api/auth/")) {
-            return new RateLimitRule("auth:general", 60, 60); // 60 per minute
+            return new RateLimitRule("auth:general", 60, 60);
+        }
+
+        // Billing webhook ingress
+        if (path.startsWith("/api/billing/webhooks/")) {
+            return new RateLimitRule("billing:webhook", 120, 60);
         }
 
         // Store endpoints
         if (path.startsWith("/api/stores") && (method.equals("POST") || method.equals("PUT") || method.equals("PATCH") || method.equals("DELETE"))) {
-            return new RateLimitRule("stores:write", 30, 60); // 30 writes per minute
+            return new RateLimitRule("stores:write", 30, 60);
         }
         if (path.startsWith("/api/stores")) {
-            return new RateLimitRule("stores:read", 120, 60); // 120 reads per minute
+            return new RateLimitRule("stores:read", 120, 60);
+        }
+
+        // Feature flags
+        if (path.startsWith("/api/feature-flags")) {
+            return new RateLimitRule("feature_flags:api", 120, 60);
         }
 
         // Admin endpoints
         if (path.startsWith("/api/admin/")) {
-            return new RateLimitRule("admin:api", 60, 60); // 60 per minute
+            return new RateLimitRule("admin:api", 60, 60);
         }
 
         // Platform endpoints
         if (path.startsWith("/api/platform/")) {
-            return new RateLimitRule("platform:api", 30, 60); // 30 per minute
+            return new RateLimitRule("platform:api", 30, 60);
         }
 
         // Default API limit
         if (path.startsWith("/api/")) {
-            return new RateLimitRule("api:default", 200, 60); // 200 per minute
+            return new RateLimitRule("api:default", 200, 60);
         }
 
         return null;

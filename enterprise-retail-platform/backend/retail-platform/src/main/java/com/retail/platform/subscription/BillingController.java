@@ -20,13 +20,14 @@ import java.util.UUID;
 public class BillingController {
 
     private final BillingService billingService;
+    private final EntitlementService entitlementService;
     private final SubscriptionRepository subscriptionRepository;
     private final PlanRepository planRepository;
     private final InvoiceRepository invoiceRepository;
     private final PaymentRepository paymentRepository;
 
     @GetMapping("/subscription")
-    @PreAuthorize("hasAuthority('subscriptions:read')")
+    @PreAuthorize("@authz.hasPermission('subscriptions:read', 'TENANT', null)")
     public ResponseEntity<?> getCurrentSubscription() {
         UUID tenantId = com.retail.platform.tenancy.TenantContext.getCurrentTenantIdAsUuid();
         var subscription = subscriptionRepository.findByTenantId(tenantId);
@@ -35,14 +36,14 @@ public class BillingController {
     }
 
     @GetMapping("/plans")
-    @PreAuthorize("hasAuthority('subscriptions:read')")
+    @PreAuthorize("@authz.hasPermission('subscriptions:read', 'TENANT', null)")
     public ResponseEntity<List<Plan>> getAvailablePlans() {
         List<Plan> plans = planRepository.findByActiveTrue();
         return ResponseEntity.ok(plans);
     }
 
     @PostMapping("/subscription")
-    @PreAuthorize("hasAuthority('subscriptions:write')")
+    @PreAuthorize("@authz.hasPermission('subscriptions:write', 'TENANT', null)")
     public ResponseEntity<Subscription> createSubscription(
             @RequestParam UUID planId,
             @RequestParam(defaultValue = "MONTHLY") Subscription.BillingCycle billingCycle,
@@ -53,7 +54,7 @@ public class BillingController {
     }
 
     @PutMapping("/subscription/upgrade")
-    @PreAuthorize("hasAuthority('subscriptions:write')")
+    @PreAuthorize("@authz.hasPermission('subscriptions:write', 'TENANT', null)")
     public ResponseEntity<Subscription> upgradeSubscription(
             @RequestParam UUID planId,
             @RequestParam(defaultValue = "MONTHLY") Subscription.BillingCycle billingCycle) {
@@ -63,7 +64,7 @@ public class BillingController {
     }
 
     @PostMapping("/subscription/cancel")
-    @PreAuthorize("hasAuthority('subscriptions:write')")
+    @PreAuthorize("@authz.hasPermission('subscriptions:write', 'TENANT', null)")
     public ResponseEntity<Subscription> cancelSubscription(
             @RequestParam(defaultValue = "true") boolean cancelAtPeriodEnd) {
 
@@ -72,21 +73,21 @@ public class BillingController {
     }
 
     @PostMapping("/subscription/pause")
-    @PreAuthorize("hasAuthority('subscriptions:write')")
+    @PreAuthorize("@authz.hasPermission('subscriptions:write', 'TENANT', null)")
     public ResponseEntity<Subscription> pauseSubscription() {
         Subscription subscription = billingService.pauseSubscription();
         return ResponseEntity.ok(subscription);
     }
 
     @PostMapping("/subscription/resume")
-    @PreAuthorize("hasAuthority('subscriptions:write')")
+    @PreAuthorize("@authz.hasPermission('subscriptions:write', 'TENANT', null)")
     public ResponseEntity<Subscription> resumeSubscription() {
         Subscription subscription = billingService.resumeSubscription();
         return ResponseEntity.ok(subscription);
     }
 
     @GetMapping("/invoices")
-    @PreAuthorize("hasAuthority('invoices:read')")
+    @PreAuthorize("@authz.hasPermission('invoices:read', 'TENANT', null)")
     public ResponseEntity<Page<Invoice>> getInvoices(
             @PageableDefault(size = 20) Pageable pageable) {
         Page<Invoice> invoices = billingService.getInvoices(pageable);
@@ -94,7 +95,7 @@ public class BillingController {
     }
 
     @GetMapping("/invoices/{invoiceId}")
-    @PreAuthorize("hasAuthority('invoices:read')")
+    @PreAuthorize("@authz.hasPermission('invoices:read', 'TENANT', null)")
     public ResponseEntity<Invoice> getInvoice(@PathVariable UUID invoiceId) {
         UUID tenantId = com.retail.platform.tenancy.TenantContext.getCurrentTenantIdAsUuid();
         var invoice = invoiceRepository.findById(invoiceId);
@@ -104,7 +105,7 @@ public class BillingController {
     }
 
     @PostMapping("/invoices/{invoiceId}/pay")
-    @PreAuthorize("hasAuthority('invoices:write')")
+    @PreAuthorize("@authz.hasPermission('invoices:write', 'TENANT', null)")
     public ResponseEntity<Payment> payInvoice(
             @PathVariable UUID invoiceId,
             @RequestParam String paymentMethod,
@@ -114,7 +115,7 @@ public class BillingController {
     }
 
     @GetMapping("/payments")
-    @PreAuthorize("hasAuthority('payments:read')")
+    @PreAuthorize("@authz.hasPermission('payments:read', 'TENANT', null)")
     public ResponseEntity<Page<Payment>> getPayments(
             @PageableDefault(size = 20) Pageable pageable) {
         Page<Payment> payments = billingService.getPayments(pageable);
@@ -122,26 +123,37 @@ public class BillingController {
     }
 
     @GetMapping("/usage")
-    @PreAuthorize("hasAuthority('subscriptions:read')")
+    @PreAuthorize("@authz.hasPermission('subscriptions:read', 'TENANT', null)")
     public ResponseEntity<Map<String, Object>> getUsageSummary() {
         UUID tenantId = com.retail.platform.tenancy.TenantContext.getCurrentTenantIdAsUuid();
-        // Get current subscription
         var subscription = subscriptionRepository.findByTenantId(tenantId);
+        var entitlements = entitlementService.listEntitlements();
+        var quotas = entitlementService.listQuotas();
+        var usageByQuota = new java.util.LinkedHashMap<String, EntitlementService.UsageSummary>();
+        for (var q : quotas) {
+            usageByQuota.put(q.getQuotaCode(), entitlementService.getUsageSummary(q.getQuotaCode()));
+        }
 
-        Map<String, Object> summary = Map.of(
-                "subscription", subscription.orElse(null),
-                "entitlements", Map.of(), // Would query entitlement service
-                "quotas", Map.of(), // Would query quota service
-                "usage", Map.of() // Would query usage service
-        );
+        Map<String, Object> summary = new java.util.LinkedHashMap<>();
+        summary.put("subscription", subscription.orElse(null));
+        summary.put("entitlements", entitlements);
+        summary.put("quotas", quotas);
+        summary.put("usage", usageByQuota);
 
         return ResponseEntity.ok(summary);
     }
 
     @PostMapping("/admin/process-renewals")
-    @PreAuthorize("hasAuthority('platform:admin')")
+    @PreAuthorize("@authz.isPlatformSuperAdmin()")
     public ResponseEntity<Void> processRenewals() {
         billingService.processSubscriptionRenewals();
         return ResponseEntity.ok().build();
+    }
+
+    @PostMapping("/admin/process-dunning")
+    @PreAuthorize("@authz.isPlatformSuperAdmin()")
+    public ResponseEntity<Map<String, Integer>> processDunning() {
+        int processed = billingService.processDunningCycle(java.time.Instant.now());
+        return ResponseEntity.ok(Map.of("processed", processed));
     }
 }

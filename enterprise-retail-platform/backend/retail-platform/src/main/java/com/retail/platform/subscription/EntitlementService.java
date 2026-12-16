@@ -52,6 +52,20 @@ public class EntitlementService {
             .map(this::toDto);
     }
 
+    @Transactional(readOnly = true)
+    public boolean hasActiveEntitlement(String featureCode) {
+        UUID tenantId = TenantContext.getCurrentTenantIdAsUuid();
+        if (tenantId == null || featureCode == null || featureCode.isBlank()) {
+            return false;
+        }
+        Instant now = Instant.now();
+        return entitlementRepository.findActiveByTenantId(tenantId).stream()
+            .filter(e -> Boolean.TRUE.equals(e.getGranted()))
+            .filter(e -> e.getExpiresAt() == null || e.getExpiresAt().isAfter(now))
+            .anyMatch(e -> featureCode.equalsIgnoreCase(e.getFeatureCode())
+                || (e.getFeatureCode() != null && e.getFeatureCode().toLowerCase().endsWith("_" + featureCode.toLowerCase())));
+    }
+
     @Transactional
     public EntitlementDto grantEntitlement(EntitlementRequest request) {
         UUID tenantId = requireTenantId();

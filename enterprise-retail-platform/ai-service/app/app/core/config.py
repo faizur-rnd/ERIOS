@@ -40,6 +40,7 @@ class Settings(BaseSettings):
 
     # Security - REQUIRED: no default, must be set via env (min 32 chars)
     SECRET_KEY: str = Field(..., description="JWT signing secret, minimum 32 characters")
+    APP_AUTH_NATIVE_JWT_SECRET: str = Field(default="", description="Shared HS256 secret for Native IAM tokens")
     ALGORITHM: str = "HS256"
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 60
     REFRESH_TOKEN_EXPIRE_DAYS: int = 7

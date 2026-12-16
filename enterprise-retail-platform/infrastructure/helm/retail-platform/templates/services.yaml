@@ -1,0 +1,43 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "retail-platform.fullname" . }}-backend
+spec:
+  selector:
+    app: erios-backend
+  ports:
+    - port: {{ .Values.backend.port }}
+      targetPort: {{ .Values.backend.port }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "retail-platform.fullname" . }}-ai-service
+spec:
+  selector:
+    app: erios-ai-service
+  ports:
+    - port: {{ .Values.aiService.port }}
+      targetPort: {{ .Values.aiService.port }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "retail-platform.fullname" . }}-corporate-website
+spec:
+  selector:
+    app: erios-corporate-website
+  ports:
+    - port: {{ .Values.corporateWebsite.port }}
+      targetPort: {{ .Values.corporateWebsite.port }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "retail-platform.fullname" . }}-shopmart
+spec:
+  selector:
+    app: erios-shopmart
+  ports:
+    - port: {{ .Values.shopmart.port }}
+      targetPort: {{ .Values.shopmart.port }}

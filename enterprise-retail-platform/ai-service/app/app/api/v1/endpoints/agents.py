@@ -28,7 +28,9 @@ class AgentConfig(BaseModel):
 
 class AgentResponse(BaseModel):
     agent_id: str
+    tenant_id: Optional[str] = None
     name: str
+    description: Optional[str] = None
     type: str
     status: str
     config: Dict[str, Any]
@@ -93,6 +95,45 @@ async def list_agents(
     except Exception as e:
         logger.error("list_agents_failed", error=str(e), tenant_id=tenant_id)
         raise HTTPException(status_code=500, detail="Failed to list agents")
+
+
+@router.get("/types")
+async def list_agent_types():
+    """List available agent types"""
+    return {
+        "types": [
+            {
+                "type": "assistant",
+                "name": "General Assistant",
+                "description": "General purpose conversational AI",
+                "default_tools": ["search", "calculator", "calendar"],
+            },
+            {
+                "type": "analyst",
+                "name": "Business Analyst",
+                "description": "Data analysis and reporting",
+                "default_tools": ["sql", "visualization", "statistical_analysis"],
+            },
+            {
+                "type": "forecaster",
+                "name": "Demand Forecaster",
+                "description": "Sales and demand forecasting",
+                "default_tools": ["forecasting", "trend_analysis", "scenario_planning"],
+            },
+            {
+                "type": "planner",
+                "name": "Operations Planner",
+                "description": "Inventory and procurement planning",
+                "default_tools": ["inventory_optimization", "procurement_planning", "reorder_calculation"],
+            },
+            {
+                "type": "optimizer",
+                "name": "Pricing Optimizer",
+                "description": "Price optimization and promotion planning",
+                "default_tools": ["price_elasticity", "promotion_analysis", "competitor_analysis"],
+            },
+        ]
+    }
 
 
 @router.get("/{agent_id}", response_model=AgentResponse)
@@ -164,7 +205,7 @@ async def delete_agent(
         if agent.get("tenant_id") != tenant_id:
             raise HTTPException(status_code=403, detail="Access denied")
 
-        success = await agent_service.delete_agent(agent_id)
+        success = await agent_service.delete_agent(agent_id, tenant_id=tenant_id)
         if not success:
             raise HTTPException(status_code=404, detail="Agent not found")
         return {"message": "Agent deleted successfully"}
@@ -247,42 +288,3 @@ async def get_agent_executions(
     except Exception as e:
         logger.error("get_executions_failed", error=str(e), agent_id=agent_id, tenant_id=tenant_id)
         raise HTTPException(status_code=500, detail="Failed to get executions")
-
-
-@router.get("/types")
-async def list_agent_types():
-    """List available agent types"""
-    return {
-        "types": [
-            {
-                "type": "assistant",
-                "name": "General Assistant",
-                "description": "General purpose conversational AI",
-                "default_tools": ["search", "calculator", "calendar"],
-            },
-            {
-                "type": "analyst",
-                "name": "Business Analyst",
-                "description": "Data analysis and reporting",
-                "default_tools": ["sql", "visualization", "statistical_analysis"],
-            },
-            {
-                "type": "forecaster",
-                "name": "Demand Forecaster",
-                "description": "Sales and demand forecasting",
-                "default_tools": ["forecasting", "trend_analysis", "scenario_planning"],
-            },
-            {
-                "type": "planner",
-                "name": "Operations Planner",
-                "description": "Inventory and procurement planning",
-                "default_tools": ["inventory_optimization", "procurement_planning", "reorder_calculation"],
-            },
-            {
-                "type": "optimizer",
-                "name": "Pricing Optimizer",
-                "description": "Price optimization and promotion planning",
-                "default_tools": ["price_elasticity", "promotion_analysis", "competitor_analysis"],
-            },
-        ]
-    }

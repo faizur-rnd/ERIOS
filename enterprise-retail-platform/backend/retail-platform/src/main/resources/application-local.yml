@@ -16,10 +16,16 @@ app:
       username: ${APP_AUTH_DEV_USERNAME:admin}
       password: ${APP_AUTH_DEV_PASSWORD:admin}
     native:
-      enabled: ${APP_AUTH_NATIVE_ENABLED:false}
+      enabled: ${APP_AUTH_NATIVE_ENABLED:true}
       jwt-secret: ${APP_AUTH_NATIVE_JWT_SECRET:cd0f0159c5d039effa9d1e15baa0dd990d75705a3a92e8d06fa11b8dc227c5aa}
     keycloak:
       enabled: ${APP_AUTH_KEYCLOAK_ENABLED:false}
+    cookie:
+      secure: false
+      same-site: Lax
+  security:
+    rate-limit:
+      in-memory-fallback: ${APP_RATE_LIMIT_IN_MEMORY_FALLBACK:true}
 
 # reCAPTCHA (using test keys for local development)
 recaptcha:

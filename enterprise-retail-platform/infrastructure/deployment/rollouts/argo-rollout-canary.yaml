@@ -1,0 +1,96 @@
+apiVersion: argoproj.io/v1alpha1
+kind: AnalysisTemplate
+metadata:
+  name: erios-backend-canary-slo
+  namespace: erios-prod
+spec:
+  metrics:
+    - name: http-5xx-rate
+      interval: 1m
+      count: 3
+      successCondition: result[0] <= 0.01
+      failureLimit: 1
+      provider:
+        prometheus:
+          address: http://prometheus-operated.monitoring.svc.cluster.local:9090
+          query: |
+            sum(rate(http_server_requests_seconds_count{application="retail-platform",status=~"5.."}[2m]))
+            /
+            clamp_min(sum(rate(http_server_requests_seconds_count{application="retail-platform"}[2m])), 1)
+    - name: p95-latency-seconds
+      interval: 1m
+      count: 3
+      successCondition: result[0] <= 0.75
+      failureLimit: 1
+      provider:
+        prometheus:
+          address: http://prometheus-operated.monitoring.svc.cluster.local:9090
+          query: |
+            histogram_quantile(0.95, sum(rate(http_server_requests_seconds_bucket{application="retail-platform"}[2m])) by (le))
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Rollout
+metadata:
+  name: erios-backend
+  namespace: erios-prod
+  labels:
+    app: erios-backend
+    tier: api
+spec:
+  replicas: 3
+  revisionHistoryLimit: 5
+  selector:
+    matchLabels:
+      app: erios-backend
+  strategy:
+    canary:
+      canaryService: erios-backend-canary
+      stableService: erios-backend-stable
+      maxSurge: "25%"
+      maxUnavailable: 0
+      abortScaleDownDelaySeconds: 30
+      analysis:
+        templates:
+          - templateName: erios-backend-canary-slo
+        startingStep: 1
+      steps:
+        - setWeight: 10
+        - pause: { duration: 2m }
+        - setWeight: 25
+        - pause: { duration: 3m }
+        - setWeight: 50
+        - pause: { duration: 5m }
+        - setWeight: 100
+  template:
+    metadata:
+      labels:
+        app: erios-backend
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/path: "/actuator/prometheus"
+        prometheus.io/port: "8080"
+    spec:
+      terminationGracePeriodSeconds: 35
+      containers:
+        - name: retail-platform
+          image: ghcr.io/erios/retail-platform:stable
+          ports:
+            - name: http
+              containerPort: 8080
+          readinessProbe:
+            httpGet:
+              path: /actuator/health/readiness
+              port: 8080
+            initialDelaySeconds: 20
+            periodSeconds: 5
+            failureThreshold: 3
+          livenessProbe:
+            httpGet:
+              path: /actuator/health/liveness
+              port: 8080
+            initialDelaySeconds: 45
+            periodSeconds: 10
+          lifecycle:
+            preStop:
+              exec:
+                command: ["sh", "-c", "sleep 5"]

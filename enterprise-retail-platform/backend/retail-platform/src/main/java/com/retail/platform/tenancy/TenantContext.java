@@ -13,8 +13,22 @@ public final class TenantContext {
     private static final ThreadLocal<String> currentUserRoles = new ThreadLocal<>();
     private static final ThreadLocal<String> currentUserPermissions = new ThreadLocal<>();
     private static final ThreadLocal<Boolean> currentCrossStoreRequest = new ThreadLocal<>();
+    private static final ThreadLocal<Boolean> currentBootstrapMode = new ThreadLocal<>();
 
     private TenantContext() {
+    }
+
+    // Bootstrap mode (strictly for controlled startup bootstrap transactions)
+    public static void setBootstrapMode(boolean bootstrapMode) {
+        if (bootstrapMode) {
+            currentBootstrapMode.set(Boolean.TRUE);
+        } else {
+            currentBootstrapMode.remove();
+        }
+    }
+
+    public static boolean isBootstrapMode() {
+        return Boolean.TRUE.equals(currentBootstrapMode.get());
     }
 
     // Tenant ID
@@ -148,6 +162,7 @@ public final class TenantContext {
         currentUserRoles.remove();
         currentUserPermissions.remove();
         currentCrossStoreRequest.remove();
+        currentBootstrapMode.remove();
     }
 
     public static boolean hasTenant() {

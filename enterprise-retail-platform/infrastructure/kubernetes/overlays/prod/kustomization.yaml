@@ -1,0 +1,28 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: erios-prod
+resources:
+  - ../../base
+  - external-secret.yaml
+patches:
+  - target:
+      kind: Deployment
+      name: erios-backend
+    patch: |-
+      - op: replace
+        path: /spec/replicas
+        value: 3
+  - target:
+      kind: Deployment
+      name: erios-corporate-website
+    patch: |-
+      - op: replace
+        path: /spec/replicas
+        value: 3
+  - target:
+      kind: Deployment
+      name: erios-shopmart
+    patch: |-
+      - op: replace
+        path: /spec/replicas
+        value: 3

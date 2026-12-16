@@ -12,10 +12,13 @@ from app.models.audit import (
 from app.models.conversations import Conversation, Message
 from app.models.documents import Document, DocumentChunk
 from app.models.forecasting import ForecastModel, ForecastPrediction
+from app.models.workflows import AiTenantSettings, AiWorkflowExecution
 
 __all__ = [
     "Agent",
     "AgentExecution",
+    "AiTenantSettings",
+    "AiWorkflowExecution",
     "AuditAction",
     "AuditEvent",
     "AuditFailurePolicy",

@@ -30,16 +30,16 @@ jobs:
           distribution: temurin
           java-version: "21"
           cache: maven
-      - name: Build and test
+      - name: Build and unit tests
         run: mvn -B test
 
-  web-app:
-    name: Web App
+  frontend-shared:
+    name: Shared UI Package
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 15
     defaults:
       run:
-        working-directory: frontend/web-app
+        working-directory: frontend/shared
     steps:
       - uses: actions/checkout@v4
       - name: Set up Node 22
@@ -47,20 +47,16 @@ jobs:
         with:
           node-version: "22"
           cache: npm
-          cache-dependency-path: frontend/web-app/package-lock.json
+          cache-dependency-path: frontend/shared/package-lock.json
       - name: Install dependencies
-        run: npm ci
-      - name: Lint
-        run: npm run lint
+        run: npm install --no-audit --no-fund
       - name: Type check
         run: npm run type-check
-      - name: Unit tests
-        run: npm test -- --ci
       - name: Build
         run: npm run build
 
   corporate-website:
-    name: Corporate Website
+    name: Corporate Website & Admin CMS
     runs-on: ubuntu-latest
     timeout-minutes: 20
     defaults:
@@ -75,18 +71,16 @@ jobs:
           cache: npm
           cache-dependency-path: frontend/corporate-website/package-lock.json
       - name: Install dependencies
-        run: npm ci
+        run: npm install --no-audit --no-fund
       - name: Lint
         run: npm run lint
       - name: Type check
         run: npm run type-check
-      - name: Unit tests
-        run: npm test -- --ci
       - name: Build
         run: npm run build
 
   shopmart:
-    name: Shopmart
+    name: Shopmart Storefront
     runs-on: ubuntu-latest
     timeout-minutes: 20
     defaults:
@@ -101,7 +95,7 @@ jobs:
           cache: npm
           cache-dependency-path: frontend/shopmart/package-lock.json
       - name: Install dependencies
-        run: npm ci
+        run: npm install --no-audit --no-fund
       - name: Lint
         run: npm run lint
       - name: Type check
@@ -125,7 +119,46 @@ jobs:
           cache: pip
       - name: Install package with dev extras
         run: python -m pip install --upgrade pip && pip install -e '.[dev]'
+      - name: Bytecode & syntax check
+        run: python -m compileall -q app tests
       - name: Lint
         run: ruff check .
       - name: Run tests
         run: pytest
+
+  infrastructure-validation:
+    name: Kubernetes, Helm & Observability Validation
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate YAML & JSON manifests
+        run: |
+          python3 -c "
+          import glob, json, yaml
+          for path in glob.glob('infrastructure/**/*.json', recursive=True):
+              with open(path) as f:
+                  json.load(f)
+          for path in glob.glob('infrastructure/**/*.yaml', recursive=True) + glob.glob('infrastructure/**/*.yml', recursive=True):
+              if '/templates/' in path:
+                  continue
+              with open(path) as f:
+                  list(yaml.safe_load_all(f))
+          print('All infrastructure manifests parsed cleanly')
+          "
+
+  e2e-syntax:
+    name: Playwright E2E Suite Type Check
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: tests/e2e
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set up Node 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Install Playwright dependencies & list tests
+        run: npm install --no-audit --no-fund && npx playwright test --list

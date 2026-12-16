@@ -1,0 +1,49 @@
+groups:
+  - name: erios-slo-alerts
+    rules:
+      - alert: EriosBackendHigh5xxRate
+        expr: |
+          (
+            sum(rate(http_server_requests_seconds_count{application="retail-platform",status=~"5.."}[5m]))
+            /
+            clamp_min(sum(rate(http_server_requests_seconds_count{application="retail-platform"}[5m])), 1)
+          ) > 0.02
+        for: 3m
+        labels:
+          severity: critical
+        annotations:
+          summary: "ERIOS Backend HTTP 5xx error rate exceeds 2%"
+          description: "Sustained server errors detected on retail-platform for over 3 minutes."
+
+      - alert: EriosBackendHighLatencyP95
+        expr: |
+          histogram_quantile(
+            0.95,
+            sum(rate(http_server_requests_seconds_bucket{application="retail-platform"}[5m])) by (le)
+          ) > 1.0
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "ERIOS Backend p95 latency exceeds 1.0s"
+
+      - alert: EriosAiServiceHigh5xxRate
+        expr: |
+          (
+            sum(rate(erios_ai_http_requests_total{status=~"5.."}[5m]))
+            /
+            clamp_min(sum(rate(erios_ai_http_requests_total[5m])), 1)
+          ) > 0.03
+        for: 3m
+        labels:
+          severity: critical
+        annotations:
+          summary: "ERIOS AI Service 5xx error rate exceeds 3%"
+
+      - alert: EriosTargetDown
+        expr: up == 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "ERIOS monitored target {{ $labels.job }} is unreachable"

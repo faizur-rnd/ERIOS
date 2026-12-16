@@ -61,6 +61,19 @@ public class Subscription {
     @Column(name = "currency_code", length = 3)
     private String currencyCode = "USD";
 
+    @Column(name = "dunning_retry_count", nullable = false)
+    @Builder.Default
+    private Integer dunningRetryCount = 0;
+
+    @Column(name = "grace_period_ends_at")
+    private Instant gracePeriodEndsAt;
+
+    @Column(name = "last_dunning_at")
+    private Instant lastDunningAt;
+
+    @Column(name = "external_subscription_id", length = 255)
+    private String externalSubscriptionId;
+
     @Column(name = "metadata", columnDefinition = "jsonb")
     private String metadata = "{}";
 
@@ -84,7 +97,8 @@ public class Subscription {
         PAST_DUE,
         CANCELLED,
         EXPIRED,
-        PAUSED
+        PAUSED,
+        SUSPENDED
     }
 
     public enum BillingCycle {

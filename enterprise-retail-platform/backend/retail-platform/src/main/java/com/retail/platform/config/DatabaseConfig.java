@@ -113,7 +113,7 @@ public class DatabaseConfig {
     @Profile("prod")
     public ApplicationRunner productionDatabaseSecurityGuard(
             DataSource dataSource,
-            @Value("${app.security.jwt.secret:}") String jwtSecret) {
+            @Value("${app.auth.native.jwt-secret:${app.security.jwt.secret:}}") String jwtSecret) {
         return (ApplicationArguments arguments) -> {
             if (datasourceUsername == null || datasourceUsername.isBlank()
                     || "postgres".equalsIgnoreCase(datasourceUsername)) {
@@ -129,7 +129,7 @@ public class DatabaseConfig {
                     || jwtSecret.length() < 32
                     || jwtSecret.contains("change-me")) {
                 throw new IllegalStateException(
-                    "Production requires APP_JWT_SECRET with at least 32 characters");
+                    "Production requires APP_AUTH_NATIVE_JWT_SECRET or APP_JWT_SECRET with at least 32 characters");
             }
 
             try (java.sql.Connection connection = dataSource.getConnection();
@@ -225,10 +225,21 @@ public class DatabaseConfig {
             TenantContext.getCurrentUserPermissions(),
             TenantContext.isCurrentCrossStoreRequest()
         );
+        setBootstrapModeGuc(conn, TenantContext.isBootstrapMode(), isLocal);
     }
 
     private static void clearRlsContext(java.sql.Connection conn) throws java.sql.SQLException {
         applyRlsContext(conn, false, "", "", "", "", "", "", "", "", false);
+        setBootstrapModeGuc(conn, false, false);
+    }
+
+    private static void setBootstrapModeGuc(java.sql.Connection conn, boolean enabled, boolean isLocal)
+            throws java.sql.SQLException {
+        try (java.sql.PreparedStatement ps = conn.prepareStatement("SELECT set_config('app.bootstrap_mode', ?, ?)")) {
+            ps.setString(1, enabled ? "true" : "");
+            ps.setBoolean(2, isLocal);
+            ps.execute();
+        }
     }
 
     public static void applyRlsContext(

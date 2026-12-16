@@ -138,7 +138,7 @@ services:
       KEYCLOAK_ADMIN_USERNAME: admin
       KEYCLOAK_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:?Set KEYCLOAK_ADMIN_PASSWORD for Docker Compose}
       APP_BOOTSTRAP_ENABLED: "true"
-      APP_CORS_ALLOWED_ORIGINS: http://localhost:3000,http://localhost:3001
+      APP_CORS_ALLOWED_ORIGINS: http://localhost:3000,http://localhost:3001,http://localhost:3002
       APP_JWT_SECRET: ${APP_JWT_SECRET:?Set APP_JWT_SECRET for Docker Compose}
       RETAIL_PLATFORM_API_KEY: ${RETAIL_PLATFORM_API_KEY:?Set RETAIL_PLATFORM_API_KEY for Docker Compose}
     ports:
@@ -160,7 +160,8 @@ services:
     restart: unless-stopped
     environment:
       NODE_ENV: production
-      NEXT_PUBLIC_API_URL: http://localhost:8080/api
+      NEXT_PUBLIC_API_URL: http://localhost:8080
+      INTERNAL_API_URL: http://backend:8080
       NEXT_PUBLIC_KEYCLOAK_URL: http://localhost:8081
       NEXT_PUBLIC_KEYCLOAK_REALM: retail-platform
       NEXT_PUBLIC_KEYCLOAK_CORPORATE_CLIENT_ID: corporate-website
@@ -184,6 +185,10 @@ services:
       ENVIRONMENT: development
       DATABASE_URL: postgresql+asyncpg://${SPRING_DATASOURCE_USERNAME:-retail_app_user}:${SPRING_DATASOURCE_PASSWORD}@postgres:5432/retail_platform
       REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379/0
+      CELERY_BROKER_URL: redis://:${REDIS_PASSWORD}@redis:6379/1
+      CELERY_RESULT_BACKEND: redis://:${REDIS_PASSWORD}@redis:6379/2
+      SECRET_KEY: ${APP_AUTH_NATIVE_JWT_SECRET:?Set APP_AUTH_NATIVE_JWT_SECRET for Docker Compose (min 32 chars)}
+      APP_AUTH_NATIVE_JWT_SECRET: ${APP_AUTH_NATIVE_JWT_SECRET:?Set APP_AUTH_NATIVE_JWT_SECRET for Docker Compose (min 32 chars)}
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
       RETAIL_PLATFORM_API_URL: http://backend:8080/api
       RETAIL_PLATFORM_API_KEY: ${RETAIL_PLATFORM_API_KEY:?Set RETAIL_PLATFORM_API_KEY for Docker Compose}

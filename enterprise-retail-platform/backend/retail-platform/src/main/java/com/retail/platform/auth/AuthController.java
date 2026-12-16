@@ -45,6 +45,15 @@ public class AuthController {
     @Value("${app.auth.registration.enabled:false}")
     private boolean registrationEnabled;
 
+    @Value("${app.auth.keycloak.enabled:false}")
+    private boolean keycloakEnabled;
+
+    @Value("${app.auth.cookie.secure:false}")
+    private boolean cookieSecure;
+
+    @Value("${app.auth.cookie.same-site:Lax}")
+    private String cookieSameSite;
+
     @PostMapping("/login")
     @Operation(summary = "User login", description = "Authenticate user with Native IAM first, then Keycloak if configured")
     public ResponseEntity<ApiResponse<LoginResponse>> login(
@@ -60,16 +69,15 @@ public class AuthController {
                 nativeAuthService.authenticate(request.getUsername(), request.getPassword());
             if (nativeResult.isPresent()) {
                 return handleSuccessfulLogin(nativeResult.get().tokenResponse(), nativeResult.get().user(),
-                    nativeResult.get().permissions(), httpRequest, httpResponse, "NATIVE");
+                    nativeResult.get().permissions(), request.getDeviceId(), request.getDeviceName(),
+                    httpRequest, httpResponse, "NATIVE");
             }
         }
 
-        // Fallback to Keycloak (optional external identity provider)
-        KeycloakTokenResponse tokenResponse = keycloakService.getToken(
-            request.getUsername(),
-            request.getPassword(),
-            request.getTotp()
-        );
+        // Fallback to Keycloak (optional external identity provider when enabled)
+        KeycloakTokenResponse tokenResponse = keycloakEnabled
+            ? keycloakService.getToken(request.getUsername(), request.getPassword(), request.getTotp())
+            : null;
         UserDto user = null;
 
         if (tokenResponse == null && devAuthService.isEnabled()) {
@@ -165,17 +173,22 @@ public class AuthController {
 
     private ResponseEntity<ApiResponse<LoginResponse>> handleSuccessfulLogin(
             KeycloakTokenResponse tokenResponse, UserDto user, Set<String> permissions,
+            String requestedDeviceId, String requestedDeviceName,
             HttpServletRequest httpRequest, HttpServletResponse httpResponse, String authSource) {
 
         // Store refresh token
-        String deviceId = httpRequest.getHeader("X-Device-ID") != null
-            ? httpRequest.getHeader("X-Device-ID")
-            : generateDeviceId(httpRequest);
+        String deviceId = (requestedDeviceId != null && !requestedDeviceId.isBlank())
+            ? requestedDeviceId
+            : (httpRequest.getHeader("X-Device-ID") != null ? httpRequest.getHeader("X-Device-ID") : generateDeviceId(httpRequest));
+        String deviceName = (requestedDeviceName != null && !requestedDeviceName.isBlank())
+            ? requestedDeviceName
+            : httpRequest.getHeader("X-Device-Name");
+
         refreshTokenService.storeRefreshToken(
             user.getId(),
             tokenResponse.getRefreshToken(),
             deviceId,
-            httpRequest.getHeader("X-Device-Name"),
+            deviceName,
             getClientIp(httpRequest),
             httpRequest.getHeader("User-Agent"),
             tokenResponse.getRefreshExpiresIn()
@@ -184,16 +197,29 @@ public class AuthController {
         // Set httpOnly cookie for refresh token
         setRefreshTokenCookie(httpResponse, tokenResponse.getRefreshToken(), tokenResponse.getRefreshExpiresIn());
 
-        // Get accessible stores
-        List<UUID> accessibleStoreIds = List.of();
+        Set<String> effectivePermissions = permissions != null ? permissions : Set.of();
         try {
             TenantContext.setCurrentUserId(user.getId().toString());
             if (user.getTenantId() != null) {
                 TenantContext.setCurrentTenantId(user.getTenantId().toString());
             }
-            accessibleStoreIds = authorizationService.getAccessibleStoreIds();
+            if (effectivePermissions.isEmpty()) {
+                effectivePermissions = authorizationService.resolvePermissions();
+            }
+
+            List<UUID> accessibleStoreIds = authorizationService.getAccessibleStoreIds();
+            user.setAccessibleStoreIds(accessibleStoreIds);
+            if (!accessibleStoreIds.isEmpty()) {
+                Optional<UUID> assignedStoreId = userRepository.getUserStoreAssignments(user.getId()).stream()
+                    .filter(accessibleStoreIds::contains)
+                    .findFirst();
+                UUID selectedStoreId = assignedStoreId.orElse(accessibleStoreIds.get(0));
+                TenantContext.setCurrentStoreId(selectedStoreId.toString());
+                log.debug("Auto-selected store context for {} login user {}: {}", authSource, user.getUsername(), selectedStoreId);
+            }
+            storeContextService.getCurrentContext();
         } catch (Exception e) {
-            log.debug("Store resolution skipped during login: {}", e.getMessage());
+            log.debug("Context initialization skipped during {} login: {}", authSource, e.getMessage());
         }
 
         LoginResponse response = LoginResponse.builder()
@@ -201,7 +227,7 @@ public class AuthController {
             .expiresIn(tokenResponse.getExpiresIn())
             .tokenType(tokenResponse.getTokenType())
             .user(user)
-            .permissions(permissions)
+            .permissions(effectivePermissions)
             .build();
 
         log.info("Successful {} login for user: {} (tenant: {})", authSource, user.getUsername(), user.getTenantId());
@@ -211,10 +237,11 @@ public class AuthController {
     @PostMapping("/refresh")
     @Operation(summary = "Refresh access token", description = "Exchange refresh token for new access token (Native IAM first)")
     public ResponseEntity<ApiResponse<RefreshResponse>> refresh(
+            @RequestBody(required = false) RefreshRequest refreshRequest,
             HttpServletRequest httpRequest,
             HttpServletResponse httpResponse) {
 
-        String refreshToken = extractRefreshToken(httpRequest);
+        String refreshToken = extractRefreshToken(httpRequest, refreshRequest);
         if (refreshToken == null) {
             return ResponseEntity.status(401)
                 .body(ApiResponse.error("MISSING_REFRESH_TOKEN", "Refresh token not found"));
@@ -245,9 +272,11 @@ public class AuthController {
             }
         }
 
-        // Fallback to Keycloak refresh
+        // Fallback to Keycloak refresh only when enabled
         if (tokenResponse == null) {
-            tokenResponse = keycloakService.refreshToken(refreshToken);
+            if (keycloakEnabled) {
+                tokenResponse = keycloakService.refreshToken(refreshToken);
+            }
             if (tokenResponse == null && devAuthService.isEnabled()) {
                 Optional<DevAuthService.DevAuthResult> devResult =
                     devAuthService.refreshForUser(result.getUserId());
@@ -336,11 +365,13 @@ public class AuthController {
             HttpServletRequest httpRequest,
             HttpServletResponse httpResponse) {
 
-        String refreshToken = extractRefreshToken(httpRequest);
+        String refreshToken = extractRefreshToken(httpRequest, null);
         if (refreshToken != null) {
             refreshTokenService.revokeRefreshToken(refreshToken, "LOGOUT");
-            keycloakService.logoutSession(refreshToken);
-            keycloakService.revokeToken(refreshToken);
+            if (keycloakEnabled) {
+                keycloakService.logoutSession(refreshToken);
+                keycloakService.revokeToken(refreshToken);
+            }
         }
 
         clearRefreshTokenCookie(httpResponse);
@@ -471,8 +502,38 @@ public class AuthController {
         }
 
         // Always return success to avoid account enumeration.
-        keycloakService.findUserIdByEmail(request.getEmail())
-            .ifPresent(userId -> keycloakService.sendPasswordResetEmail(userId));
+        if (nativeAuthService.isEnabled()) {
+            nativeAuthService.createPasswordResetToken(request.getEmail());
+        }
+        if (keycloakEnabled) {
+            keycloakService.findUserIdByEmail(request.getEmail())
+                .ifPresent(userId -> keycloakService.sendPasswordResetEmail(userId));
+        }
+
+        return ResponseEntity.ok(ApiResponse.success(null));
+    }
+
+    @PostMapping("/reset-password")
+    @Operation(summary = "Reset password", description = "Complete a Native IAM password reset using a valid reset token")
+    public ResponseEntity<ApiResponse<Void>> resetPassword(
+            @Valid @RequestBody ResetPasswordRequest request,
+            HttpServletRequest httpRequest) {
+
+        try {
+            rateLimitService.checkLimit("auth:reset-password", getClientIp(httpRequest), 10, 3600);
+        } catch (RateLimitService.RateLimitExceededException e) {
+            return ResponseEntity.status(429)
+                .body(ApiResponse.error("RATE_LIMITED", "Too many requests"));
+        } catch (RateLimitService.RateLimitUnavailableException e) {
+            return ResponseEntity.status(503)
+                .body(ApiResponse.error("RATE_LIMIT_UNAVAILABLE", "Service temporarily unavailable"));
+        }
+
+        boolean completed = nativeAuthService.resetPasswordWithToken(request.getToken(), request.getNewPassword());
+        if (!completed) {
+            return ResponseEntity.status(400)
+                .body(ApiResponse.error("INVALID_RESET_TOKEN", "Password reset token is invalid or expired"));
+        }
 
         return ResponseEntity.ok(ApiResponse.success(null));
     }
@@ -500,6 +561,11 @@ public class AuthController {
                 log.info("Password changed for user {} via Native IAM", localUserId);
                 return ResponseEntity.ok(ApiResponse.success(null));
             }
+        }
+
+        if (!keycloakEnabled) {
+            return ResponseEntity.status(400)
+                .body(ApiResponse.error("PASSWORD_CHANGE_UNAVAILABLE", "Password change unavailable for current identity provider"));
         }
 
         // Fallback to Keycloak password change
@@ -551,7 +617,17 @@ public class AuthController {
             ? request.getUsername()
             : request.getEmail();
 
-        boolean created = keycloakService.createKeycloakUser(
+        if (nativeAuthService.isEnabled()) {
+            boolean created = nativeAuthService.registerUser(
+                username, request.getEmail(), request.getFirstName(), request.getLastName(), request.getPassword());
+            if (!created) {
+                return ResponseEntity.status(409)
+                    .body(ApiResponse.error("REGISTRATION_FAILED", "Unable to create account"));
+            }
+            return ResponseEntity.status(201).body(ApiResponse.success(null));
+        }
+
+        boolean created = keycloakEnabled && keycloakService.createKeycloakUser(
             username, request.getEmail(), request.getFirstName(), request.getLastName(), request.getPassword());
 
         if (!created) {
@@ -574,11 +650,14 @@ public class AuthController {
         return request.getRemoteAddr();
     }
 
-    private String extractRefreshToken(HttpServletRequest request) {
-        // First check cookie
+    private String extractRefreshToken(HttpServletRequest request, RefreshRequest refreshRequest) {
+        if (refreshRequest != null && refreshRequest.getRefreshToken() != null && !refreshRequest.getRefreshToken().isBlank()) {
+            return refreshRequest.getRefreshToken().trim();
+        }
+        // Check httpOnly cookie
         if (request.getCookies() != null) {
             for (var cookie : request.getCookies()) {
-                if ("refresh_token".equals(cookie.getName())) {
+                if ("refresh_token".equals(cookie.getName()) && cookie.getValue() != null && !cookie.getValue().isBlank()) {
                     return cookie.getValue();
                 }
             }
@@ -594,20 +673,20 @@ public class AuthController {
     private void setRefreshTokenCookie(HttpServletResponse response, String token, int expiresIn) {
         jakarta.servlet.http.Cookie cookie = new jakarta.servlet.http.Cookie("refresh_token", token);
         cookie.setHttpOnly(true);
-        cookie.setSecure(false); // Local HTTP login must remain usable; HTTPS deployments can terminate TLS.
+        cookie.setSecure(cookieSecure);
         cookie.setPath("/");
         cookie.setMaxAge(expiresIn);
-        cookie.setAttribute("SameSite", "Strict");
+        cookie.setAttribute("SameSite", cookieSameSite);
         response.addCookie(cookie);
     }
 
     private void clearRefreshTokenCookie(HttpServletResponse response) {
         jakarta.servlet.http.Cookie cookie = new jakarta.servlet.http.Cookie("refresh_token", "");
         cookie.setHttpOnly(true);
-        cookie.setSecure(false);
+        cookie.setSecure(cookieSecure);
         cookie.setPath("/");
         cookie.setMaxAge(0);
-        cookie.setAttribute("SameSite", "Strict");
+        cookie.setAttribute("SameSite", cookieSameSite);
         response.addCookie(cookie);
     }
 
@@ -656,10 +735,25 @@ public class AuthController {
     }
 
     @lombok.Data
+    public static class RefreshRequest {
+        private String refreshToken;
+    }
+
+    @lombok.Data
     public static class ForgotPasswordRequest {
         @jakarta.validation.constraints.NotBlank
         @jakarta.validation.constraints.Email
         private String email;
+    }
+
+    @lombok.Data
+    public static class ResetPasswordRequest {
+        @jakarta.validation.constraints.NotBlank
+        private String token;
+
+        @jakarta.validation.constraints.NotBlank
+        @jakarta.validation.constraints.Size(min = 12, max = 128)
+        private String newPassword;
     }
 
     @lombok.Data

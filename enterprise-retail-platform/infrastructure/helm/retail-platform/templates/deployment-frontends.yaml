@@ -1,0 +1,73 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "retail-platform.fullname" . }}-corporate-website
+  labels:
+    {{- include "retail-platform.labels" . | nindent 4 }}
+    app: erios-corporate-website
+spec:
+  replicas: {{ .Values.corporateWebsite.replicaCount }}
+  selector:
+    matchLabels:
+      app: erios-corporate-website
+  template:
+    metadata:
+      labels:
+        app: erios-corporate-website
+    spec:
+      securityContext:
+        runAsNonRoot: true
+      containers:
+        - name: corporate-website
+          image: "{{ .Values.corporateWebsite.image.repository }}:{{ .Values.corporateWebsite.image.tag }}"
+          imagePullPolicy: {{ .Values.corporateWebsite.image.pullPolicy }}
+          ports:
+            - containerPort: {{ .Values.corporateWebsite.port }}
+          env:
+            - name: INTERNAL_API_URL
+              value: "http://{{ include "retail-platform.fullname" . }}-backend:{{ .Values.backend.port }}"
+          readinessProbe:
+            httpGet:
+              path: /api/ready
+              port: {{ .Values.corporateWebsite.port }}
+          livenessProbe:
+            httpGet:
+              path: /api/health
+              port: {{ .Values.corporateWebsite.port }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "retail-platform.fullname" . }}-shopmart
+  labels:
+    {{- include "retail-platform.labels" . | nindent 4 }}
+    app: erios-shopmart
+spec:
+  replicas: {{ .Values.shopmart.replicaCount }}
+  selector:
+    matchLabels:
+      app: erios-shopmart
+  template:
+    metadata:
+      labels:
+        app: erios-shopmart
+    spec:
+      securityContext:
+        runAsNonRoot: true
+      containers:
+        - name: shopmart
+          image: "{{ .Values.shopmart.image.repository }}:{{ .Values.shopmart.image.tag }}"
+          imagePullPolicy: {{ .Values.shopmart.image.pullPolicy }}
+          ports:
+            - containerPort: {{ .Values.shopmart.port }}
+          env:
+            - name: INTERNAL_API_URL
+              value: "http://{{ include "retail-platform.fullname" . }}-backend:{{ .Values.backend.port }}"
+          readinessProbe:
+            httpGet:
+              path: /api/ready
+              port: {{ .Values.shopmart.port }}
+          livenessProbe:
+            httpGet:
+              path: /api/health
+              port: {{ .Values.shopmart.port }}
