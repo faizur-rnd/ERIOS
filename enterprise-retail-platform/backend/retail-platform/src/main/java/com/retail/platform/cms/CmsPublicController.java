@@ -17,6 +17,7 @@ import org.springframework.core.io.UrlResource;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.web.PageableDefault;
+import org.springframework.http.CacheControl;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -26,6 +27,7 @@ import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.TimeUnit;
 
 @RestController
 @RequestMapping("/api/cms/public")
@@ -59,22 +61,32 @@ public class CmsPublicController {
     private final CmsEventService cmsEventService;
     private final CmsModuleService cmsModuleService;
 
+    private static final CacheControl PUBLIC_CACHE_CONTROL = CacheControl.maxAge(60, TimeUnit.SECONDS)
+        .cachePublic()
+        .staleWhileRevalidate(300, TimeUnit.SECONDS);
+
+    private <T> ResponseEntity<ApiResponse<T>> cachedOk(T body) {
+        return ResponseEntity.ok()
+            .cacheControl(PUBLIC_CACHE_CONTROL)
+            .body(ApiResponse.success(body));
+    }
+
     @Value("${cms.preview.secret:dev-preview-secret}")
     private String previewSecret;
 
     @GetMapping("/businesses")
     @Operation(summary = "List published business divisions")
     public ResponseEntity<ApiResponse<List<BusinessDivision>>> listBusinesses() {
-        return ResponseEntity.ok(ApiResponse.success(
+        return cachedOk(
             businessRepository.findByPublishingStatusOrderByDisplayOrderAsc(PublishingStatus.PUBLISHED)
-        ));
+        );
     }
 
     @GetMapping("/businesses/{slug}")
     @Operation(summary = "Get published business division by slug")
     public ResponseEntity<ApiResponse<BusinessDivision>> getBusiness(@PathVariable String slug) {
         return businessRepository.findBySlugAndPublishingStatus(slug, PublishingStatus.PUBLISHED)
-            .map(b -> ResponseEntity.ok(ApiResponse.success(b)))
+            .map(this::cachedOk)
             .orElse(ResponseEntity.notFound().build());
     }
 
@@ -149,60 +161,60 @@ public class CmsPublicController {
     public ResponseEntity<ApiResponse<List<CmsBrand>>> listBrands(
             @RequestParam(required = false) UUID categoryId) {
         if (categoryId != null) {
-            return ResponseEntity.ok(ApiResponse.success(
+            return cachedOk(
                 brandRepository.findByCategoryIdAndPublishingStatusOrderByDisplayOrderAsc(categoryId, PublishingStatus.PUBLISHED)
-            ));
+            );
         }
-        return ResponseEntity.ok(ApiResponse.success(
+        return cachedOk(
             brandRepository.findByPublishingStatusOrderByDisplayOrderAsc(PublishingStatus.PUBLISHED)
-        ));
+        );
     }
 
     @GetMapping("/brands/categories")
     @Operation(summary = "List brand categories")
     public ResponseEntity<ApiResponse<List<BrandCategory>>> listBrandCategories() {
-        return ResponseEntity.ok(ApiResponse.success(brandCategoryRepository.findAllByOrderByDisplayOrderAsc()));
+        return cachedOk(brandCategoryRepository.findAllByOrderByDisplayOrderAsc());
     }
 
     @GetMapping("/brands/{slug}")
     @Operation(summary = "Get published brand by slug")
     public ResponseEntity<ApiResponse<CmsBrand>> getBrand(@PathVariable String slug) {
         return brandRepository.findBySlugAndPublishingStatus(slug, PublishingStatus.PUBLISHED)
-            .map(b -> ResponseEntity.ok(ApiResponse.success(b)))
+            .map(this::cachedOk)
             .orElse(ResponseEntity.notFound().build());
     }
 
     @GetMapping("/stores")
     @Operation(summary = "List published CMS-managed storefront profiles")
     public ResponseEntity<ApiResponse<List<CmsStoreProfile>>> listStores() {
-        return ResponseEntity.ok(ApiResponse.success(
+        return cachedOk(
             storeProfileRepository.findByPublishingStatusOrderByDisplayOrderAsc(PublishingStatus.PUBLISHED)
-        ));
+        );
     }
 
     @GetMapping("/stores/{slug}")
     @Operation(summary = "Get published CMS-managed storefront profile")
     public ResponseEntity<ApiResponse<CmsStoreProfile>> getStore(@PathVariable String slug) {
         return storeProfileRepository.findBySlugAndPublishingStatus(slug, PublishingStatus.PUBLISHED)
-            .map(store -> ResponseEntity.ok(ApiResponse.success(store)))
+            .map(this::cachedOk)
             .orElse(ResponseEntity.notFound().build());
     }
 
     @GetMapping("/modules/enabled")
     @Operation(summary = "List enabled CMS module keys")
     public ResponseEntity<ApiResponse<List<String>>> listEnabledModules() {
-        return ResponseEntity.ok(ApiResponse.success(cmsModuleService.listEnabledKeys()));
+        return cachedOk(cmsModuleService.listEnabledKeys());
     }
 
     @GetMapping("/pages")
     @Operation(summary = "List published corporate pages")
     public ResponseEntity<ApiResponse<List<CorporatePage>>> listPublishedPages() {
-        return ResponseEntity.ok(ApiResponse.success(
+        return cachedOk(
             pageRepository.findByPublishingStatus(PublishingStatus.PUBLISHED)
                 .stream()
                 .filter(p -> !Boolean.FALSE.equals(p.getIsEnabled()))
                 .toList()
-        ));
+        );
     }
 
     @GetMapping("/pages/{slug}")
@@ -212,10 +224,10 @@ public class CmsPublicController {
             .filter(page -> !Boolean.FALSE.equals(page.getIsEnabled()))
             .map(page -> {
                 List<PageSection> sections = sectionRepository.findByPageIdAndIsVisibleTrueOrderByDisplayOrderAsc(page.getId());
-                return ResponseEntity.ok(ApiResponse.success(Map.of(
+                return cachedOk(Map.<String, Object>of(
                     "page", page,
                     "sections", sections
-                )));
+                ));
             })
             .orElse(ResponseEntity.notFound().build());
     }
@@ -268,40 +280,40 @@ public class CmsPublicController {
     @Operation(summary = "Get published corporate profile")
     public ResponseEntity<ApiResponse<CorporateProfile>> getCompanyProfile() {
         return corporateProfileRepository.findFirstByPublishingStatusOrderByPublishedAtDesc(PublishingStatus.PUBLISHED)
-            .map(p -> ResponseEntity.ok(ApiResponse.success(p)))
+            .map(this::cachedOk)
             .orElse(ResponseEntity.notFound().build());
     }
 
     @GetMapping("/milestones")
     @Operation(summary = "List published corporate milestones")
     public ResponseEntity<ApiResponse<List<CorporateMilestone>>> listMilestones() {
-        return ResponseEntity.ok(ApiResponse.success(
+        return cachedOk(
             milestoneRepository.findByPublishingStatusOrderByDisplayOrderAsc(PublishingStatus.PUBLISHED)
-        ));
+        );
     }
 
     @GetMapping("/leadership")
     @Operation(summary = "List published leadership and board profiles")
     public ResponseEntity<ApiResponse<List<LeadershipProfile>>> listLeadership() {
-        return ResponseEntity.ok(ApiResponse.success(
+        return cachedOk(
             leadershipRepository.findByPublishingStatusOrderByDisplayOrderAsc(PublishingStatus.PUBLISHED)
-        ));
+        );
     }
 
     @GetMapping("/sustainability")
     @Operation(summary = "List published corporate and sustainability initiatives")
     public ResponseEntity<ApiResponse<List<CorporateInitiative>>> listInitiatives() {
-        return ResponseEntity.ok(ApiResponse.success(
+        return cachedOk(
             initiativeRepository.findByPublishingStatusOrderByPublishedAtDesc(PublishingStatus.PUBLISHED)
-        ));
+        );
     }
 
     @GetMapping("/resources")
     @Operation(summary = "List published public corporate documents")
     public ResponseEntity<ApiResponse<List<GovernanceDocument>>> listResources() {
-        return ResponseEntity.ok(ApiResponse.success(
+        return cachedOk(
             documentRepository.findByPublishingStatusAndAccessLevelOrderByPublishedAtDesc(PublishingStatus.PUBLISHED, "PUBLIC")
-        ));
+        );
     }
 
     @GetMapping("/resources/{id}")
@@ -309,39 +321,39 @@ public class CmsPublicController {
     public ResponseEntity<ApiResponse<GovernanceDocument>> getResource(@PathVariable UUID id) {
         return documentRepository.findById(id)
             .filter(d -> d.getPublishingStatus() == PublishingStatus.PUBLISHED && "PUBLIC".equalsIgnoreCase(d.getAccessLevel()))
-            .map(d -> ResponseEntity.ok(ApiResponse.success(d)))
+            .map(this::cachedOk)
             .orElse(ResponseEntity.notFound().build());
     }
 
     @GetMapping("/news")
     @Operation(summary = "List published news articles")
     public ResponseEntity<ApiResponse<Page<NewsArticle>>> listNews(@PageableDefault(size = 12) Pageable pageable) {
-        return ResponseEntity.ok(ApiResponse.success(
+        return cachedOk(
             newsRepository.findByPublishingStatusOrderByPublishedAtDesc(PublishingStatus.PUBLISHED, pageable)
-        ));
+        );
     }
 
     @GetMapping("/news/{slug}")
     @Operation(summary = "Get published news article by slug")
     public ResponseEntity<ApiResponse<NewsArticle>> getArticle(@PathVariable String slug) {
         return newsRepository.findBySlugAndPublishingStatus(slug, PublishingStatus.PUBLISHED)
-            .map(a -> ResponseEntity.ok(ApiResponse.success(a)))
+            .map(this::cachedOk)
             .orElse(ResponseEntity.notFound().build());
     }
 
     @GetMapping("/careers")
     @Operation(summary = "List published career vacancies")
     public ResponseEntity<ApiResponse<List<CareerVacancy>>> listCareers() {
-        return ResponseEntity.ok(ApiResponse.success(
+        return cachedOk(
             vacancyRepository.findByPublishingStatusOrderByPublishedAtDesc(PublishingStatus.PUBLISHED)
-        ));
+        );
     }
 
     @GetMapping("/careers/{slug}")
     @Operation(summary = "Get published career vacancy by slug")
     public ResponseEntity<ApiResponse<CareerVacancy>> getCareer(@PathVariable String slug) {
         return vacancyRepository.findBySlugAndPublishingStatus(slug, PublishingStatus.PUBLISHED)
-            .map(v -> ResponseEntity.ok(ApiResponse.success(v)))
+            .map(this::cachedOk)
             .orElse(ResponseEntity.notFound().build());
     }
 
@@ -390,7 +402,7 @@ public class CmsPublicController {
     @GetMapping("/countries")
     @Operation(summary = "List active GCC countries")
     public ResponseEntity<ApiResponse<List<Country>>> listCountries() {
-        return ResponseEntity.ok(ApiResponse.success(countryRepository.findByIsGccTrueAndIsActiveTrueOrderByCodeAsc()));
+        return cachedOk(countryRepository.findByIsGccTrueAndIsActiveTrueOrderByCodeAsc());
     }
 
     @GetMapping("/countries/{code}/businesses")

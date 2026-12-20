@@ -101,7 +101,7 @@ export function TranslationEditor() {
                   <td className="px-4 py-3 text-sm font-semibold">{item.entityType}</td>
                   <td className="px-4 py-3 font-medium">{item.titleEn}</td>
                   <td className="px-4 py-3" dir="rtl">
-                    {item.titleAr || <span className="text-sm italic text-amber-600">Pending</span>}
+                    {item.titleAr || <span className="text-sm italic text-corp-status-warning">Pending</span>}
                   </td>
                   <td className="px-4 py-3">
                     <select

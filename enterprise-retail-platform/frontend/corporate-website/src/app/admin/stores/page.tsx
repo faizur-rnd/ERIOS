@@ -7,6 +7,7 @@ import type { CmsStoreProfileDto } from "@/types/cms";
 
 export default function AdminStoresPage() {
   const [stores, setStores] = useState<CmsStoreProfileDto[]>([]);
+  const [confirmDelete, setConfirmDelete] = useState<CmsStoreProfileDto | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -19,8 +20,14 @@ export default function AdminStoresPage() {
 
   const load = async () => {
     setLoading(true);
-    setStores(await cmsAdminApi.listStoreProfiles());
-    setLoading(false);
+    setError(null);
+    try {
+      setStores(await cmsAdminApi.listStoreProfiles());
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to load stores.");
+    } finally {
+      setLoading(false);
+    }
   };
 
   useEffect(() => {
@@ -73,10 +80,10 @@ export default function AdminStoresPage() {
   };
 
   const removeStore = async (store: CmsStoreProfileDto) => {
-    if (!window.confirm(`Delete ${store.nameEn}?`)) return;
     try {
       await cmsAdminApi.deleteStoreProfile(store.id);
       setStores((current) => current.filter((item) => item.id !== store.id));
+      setConfirmDelete(null);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to delete store.");
     }
@@ -92,7 +99,7 @@ export default function AdminStoresPage() {
       </div>
 
       {error ? (
-        <div role="alert" className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+        <div role="alert" className="rounded-lg border border-corp-error-30 bg-corp-error-10 px-4 py-3 text-sm text-corp-status-error">
           {error}
         </div>
       ) : null}
@@ -130,14 +137,19 @@ export default function AdminStoresPage() {
                   {store.publishingStatus}
                 </span>
               </div>
-              <a href={store.storefrontUrl} target="_blank" rel="noreferrer" className="mt-4 block truncate text-sm text-[var(--corp-accent,#b77d5b)] hover:underline">
+              <a
+                href={/^https?:\/\//i.test(store.storefrontUrl) ? store.storefrontUrl : "#"}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="mt-4 block truncate text-sm text-[var(--corp-accent,#b77d5b)] hover:underline"
+              >
                 {store.storefrontUrl}
               </a>
               <div className="mt-5 flex gap-2">
                 <button type="button" onClick={() => void togglePublish(store)} className="rounded-md border border-[var(--corp-border,#e5e3df)] px-3 py-1.5 text-xs font-semibold hover:border-[var(--corp-accent,#b77d5b)]">
                   {store.publishingStatus === "PUBLISHED" ? "Unpublish" : "Publish"}
                 </button>
-                <button type="button" onClick={() => void removeStore(store)} className="rounded-md border border-red-200 px-3 py-1.5 text-xs font-semibold text-red-700 hover:bg-red-50">
+                <button type="button" onClick={() => setConfirmDelete(store)} className="rounded-md border border-corp-error-30 px-3 py-1.5 text-xs font-semibold text-corp-status-error hover:bg-corp-error-10">
                   Delete
                 </button>
               </div>
@@ -145,6 +157,40 @@ export default function AdminStoresPage() {
           ))}
         </div>
       )}
+
+      {confirmDelete ? (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="delete-store-title"
+        >
+          <div className="w-full max-w-md rounded-xl border border-corp-border bg-corp-surface p-6 shadow-xl">
+            <h2 id="delete-store-title" className="text-lg font-semibold text-corp-heading">
+              Delete store &ldquo;{confirmDelete.nameEn}&rdquo;?
+            </h2>
+            <p className="mt-2 text-sm text-corp-secondary">
+              This removes the storefront profile <span className="font-mono">/{confirmDelete.slug}</span> from the corporate website.
+            </p>
+            <div className="mt-6 flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setConfirmDelete(null)}
+                className="rounded-lg border border-corp-border px-4 py-2 text-sm font-medium text-corp-heading"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() => void removeStore(confirmDelete)}
+                className="rounded-lg bg-corp-status-error px-4 py-2 text-sm font-semibold text-white hover:opacity-90"
+              >
+                Delete Store
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
     </div>
   );
 }

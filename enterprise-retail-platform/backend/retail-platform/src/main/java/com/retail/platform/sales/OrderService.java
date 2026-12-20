@@ -94,6 +94,12 @@ public class OrderService {
                     line.setProductName(lineRequest.getProductName());
                 }
                 int quantity = lineRequest.getQuantity() != null ? lineRequest.getQuantity() : 1;
+                if (quantity <= 0) {
+                    throw new IllegalArgumentException("Order line quantity must be positive");
+                }
+                if (unitPrice.compareTo(BigDecimal.ZERO) < 0) {
+                    throw new IllegalArgumentException("Order line unit price cannot be negative");
+                }
                 line.setQuantity(quantity);
                 line.setUnitPrice(unitPrice);
                 line.setLineTotal(unitPrice.multiply(BigDecimal.valueOf(quantity)));
@@ -103,9 +109,11 @@ public class OrderService {
         }
         order.setSubtotal(subtotal);
         order.setTaxTotal(BigDecimal.ZERO);
-        order.setShippingTotal(request.getShippingTotal() != null ? request.getShippingTotal() : BigDecimal.ZERO);
-        order.setDiscountTotal(request.getDiscountTotal() != null ? request.getDiscountTotal() : BigDecimal.ZERO);
-        order.setTotal(subtotal.add(order.getShippingTotal()).subtract(order.getDiscountTotal()));
+        BigDecimal shipping = request.getShippingTotal() != null ? request.getShippingTotal().max(BigDecimal.ZERO) : BigDecimal.ZERO;
+        BigDecimal discount = request.getDiscountTotal() != null ? request.getDiscountTotal().max(BigDecimal.ZERO) : BigDecimal.ZERO;
+        order.setShippingTotal(shipping);
+        order.setDiscountTotal(discount);
+        order.setTotal(subtotal.add(shipping).subtract(discount).max(BigDecimal.ZERO));
 
         order = orderRepository.save(order);
         for (CustomerOrderLine line : lines) {

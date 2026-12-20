@@ -26,12 +26,16 @@ export function PublishingWorkflow({
   const [error, setError] = useState<string | null>(null);
 
   const loadHistory = async () => {
-    const [appList, revList] = await Promise.all([
-      cmsAdminApi.getApprovals(entityType, entityId),
-      cmsAdminApi.getRevisions(entityType, entityId),
-    ]);
-    setApprovals(appList);
-    setRevisions(revList);
+    try {
+      const [appList, revList] = await Promise.all([
+        cmsAdminApi.getApprovals(entityType, entityId),
+        cmsAdminApi.getRevisions(entityType, entityId),
+      ]);
+      setApprovals(appList);
+      setRevisions(revList);
+    } catch {
+      setError("Failed to load workflow history.");
+    }
   };
 
   useEffect(() => {
@@ -95,7 +99,7 @@ export function PublishingWorkflow({
               type="button"
               disabled={busy}
               onClick={() => trigger("APPROVED")}
-              className="inline-flex items-center gap-1.5 rounded-md bg-emerald-600 px-3 py-1.5 text-sm font-semibold text-white"
+              className="inline-flex items-center gap-1.5 rounded-md bg-corp-status-success px-3 py-1.5 text-sm font-semibold text-white hover:opacity-90"
             >
               <CheckCircle2 className="h-3.5 w-3.5" />
               Approve
@@ -104,7 +108,7 @@ export function PublishingWorkflow({
               type="button"
               disabled={busy}
               onClick={() => trigger("DRAFT")}
-              className="rounded-md border border-red-300 px-3 py-1.5 text-sm font-semibold text-red-700"
+              className="rounded-md border border-corp-error-30 px-3 py-1.5 text-sm font-semibold text-corp-status-error hover:bg-corp-error-10"
             >
               Reject to Draft
             </button>
@@ -152,7 +156,7 @@ export function PublishingWorkflow({
         </div>
       )}
 
-      {error && <p className="text-sm text-red-600">{error}</p>}
+      {error && <p role="alert" className="text-sm text-corp-status-error">{error}</p>}
 
       {approvals.length > 0 && (
         <div className="border-t border-[var(--corp-border,#e5e3df)] pt-3">

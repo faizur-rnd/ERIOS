@@ -1,11 +1,6 @@
 import axios from "axios";
 import type {
-  BrandCategoryDto,
-  BusinessCapabilityDto,
-  BusinessCategoryDto,
   BusinessDivisionDto,
-  BusinessLocationDto,
-  BusinessServiceDto,
   CareerVacancyDto,
   CmsAuditLogDto,
   CmsBrandDto,
@@ -15,14 +10,11 @@ import type {
   ContactEnquiryDto,
   ContentApprovalDto,
   ContentRevisionDto,
-  CorporateInitiativeDto,
   CorporatePageDto,
   CorporateProfileDto,
-  CountryDto,
   EnquiryCommentDto,
   GovernanceDocumentDto,
   JobApplicationDto,
-  LeadershipProfileDto,
   MediaAssetDto,
   NewsArticleDto,
   PageSectionDto,
@@ -38,6 +30,7 @@ import type {
 } from "@/types/cms";
 import type {
   ApplicationDto,
+  BillingPlanAdminRequest,
   PageResponse,
   PermissionDto,
   RoleDto,
@@ -72,12 +65,7 @@ const apiOrigin =
     ? (isPreviewWithoutBackend ? "" : explicitBackendOrigin || "http://localhost:8080")
     : "";
 
-const ssrBackendDisabled = typeof window === "undefined" && !apiOrigin;
-
-const publicClient = axios.create({
-  baseURL: `${apiOrigin}/api/cms/public`,
-  timeout: 10000,
-});
+export { cmsPublicApi, pickLocalized } from "@/lib/cmsPublicApi";
 
 const adminClient = axios.create({
   baseURL: `${apiOrigin}/api/cms/admin`,
@@ -160,153 +148,6 @@ function attachAuthInterceptors(client: typeof adminClient) {
 attachAuthInterceptors(adminClient);
 attachAuthInterceptors(identityClient);
 attachAuthInterceptors(platformClient);
-
-export function pickLocalized(
-  locale: string,
-  en?: string | null,
-  ar?: string | null,
-): string {
-  if (locale === "ar" && ar && ar.trim().length > 0) return ar;
-  return en ?? "";
-}
-
-async function safeGetList<T>(url: string, params?: Record<string, string>): Promise<T[]> {
-  if (ssrBackendDisabled) {
-    return [];
-  }
-  try {
-    const res = await publicClient.get<{ data: T[] }>(url, { params });
-    return Array.isArray(res.data?.data) ? res.data.data : [];
-  } catch {
-    return [];
-  }
-}
-
-async function safeGetOne<T>(url: string): Promise<T | null> {
-  if (ssrBackendDisabled) {
-    return null;
-  }
-  try {
-    const res = await publicClient.get<{ data: T }>(url);
-    return res.data?.data ?? null;
-  } catch {
-    return null;
-  }
-}
-
-export const cmsPublicApi = {
-  listBusinesses: () => safeGetList<BusinessDivisionDto>("/businesses"),
-  getBusiness: (slug: string) => safeGetOne<BusinessDivisionDto>(`/businesses/${slug}`),
-  getBusinessBrands: (slug: string) => safeGetList<CmsBrandDto>(`/businesses/${slug}/brands`),
-  getBusinessCapabilities: (slug: string) =>
-    safeGetList<BusinessCapabilityDto>(`/businesses/${slug}/capabilities`),
-  getBusinessServices: (slug: string) =>
-    safeGetList<BusinessServiceDto>(`/businesses/${slug}/services`),
-  getBusinessLocations: (slug: string) =>
-    safeGetList<BusinessLocationDto>(`/businesses/${slug}/locations`),
-  getBusinessNews: (slug: string) => safeGetList<NewsArticleDto>(`/businesses/${slug}/news`),
-  listBusinessCategories: () => safeGetList<BusinessCategoryDto>("/business-categories"),
-  listBrands: (categoryId?: string) =>
-    safeGetList<CmsBrandDto>("/brands", categoryId ? { categoryId } : undefined),
-  getBrand: (slug: string) => safeGetOne<CmsBrandDto>(`/brands/${slug}`),
-  listBrandCategories: () => safeGetList<BrandCategoryDto>("/brands/categories"),
-  listStores: () => safeGetList<CmsStoreProfileDto>("/stores"),
-  getStore: (slug: string) => safeGetOne<CmsStoreProfileDto>(`/stores/${slug}`),
-  listPublishedPages: () => safeGetList<CorporatePageDto>("/pages"),
-  getEnabledModules: () => safeGetList<string>("/modules/enabled"),
-  getPage: (slug: string) =>
-    safeGetOne<{ page: CorporatePageDto; sections: PageSectionDto[] }>(`/pages/${slug}`),
-  async previewPage(
-    slug: string,
-    secret = process.env.CMS_PREVIEW_SECRET,
-  ): Promise<{ page: CorporatePageDto; sections: PageSectionDto[] } | null> {
-    try {
-      const res = await publicClient.get<{
-        data: { page: CorporatePageDto; sections: PageSectionDto[] };
-      }>(`/pages/${slug}/preview`, {
-        headers: secret ? { "X-CMS-Preview-Secret": secret } : undefined,
-      });
-      return res.data?.data ?? null;
-    } catch {
-      return null;
-    }
-  },
-  getCompanyProfile: () => safeGetOne<CorporateProfileDto>("/company"),
-  listLeadership: () => safeGetList<LeadershipProfileDto>("/leadership"),
-  listInitiatives: () => safeGetList<CorporateInitiativeDto>("/sustainability"),
-  listResources: () => safeGetList<GovernanceDocumentDto>("/resources"),
-  listCareers: () => safeGetList<CareerVacancyDto>("/careers"),
-  getCareer: (slug: string) => safeGetOne<CareerVacancyDto>(`/careers/${slug}`),
-  async applyToCareer(
-    slug: string,
-    payload: {
-      applicantName: string;
-      applicantEmail: string;
-      phone?: string;
-      countryCode?: string;
-      coverLetter?: string;
-      cvFileUrl?: string;
-      cvFileName?: string;
-      consentGiven: boolean;
-    },
-  ): Promise<{ applicationId: string; status: string }> {
-    const res = await publicClient.post<{ data: { applicationId: string; status: string } }>(
-      `/careers/${slug}/applications`,
-      payload,
-    );
-    return res.data.data;
-  },
-  listLocations: (countryCode?: string) =>
-    safeGetList<BusinessLocationDto>(
-      "/locations",
-      countryCode ? { countryCode } : undefined,
-    ),
-  listCountries: () => safeGetList<CountryDto>("/countries"),
-  getBusinessesByCountry: (code: string) =>
-    safeGetList<BusinessDivisionDto>(`/countries/${code}/businesses`),
-  async search(q: string): Promise<{
-    businesses: BusinessDivisionDto[];
-    brands: CmsBrandDto[];
-    news: NewsArticleDto[];
-    careers: CareerVacancyDto[];
-  }> {
-    const res = await safeGetOne<{
-      businesses: BusinessDivisionDto[];
-      brands: CmsBrandDto[];
-      news: NewsArticleDto[];
-      careers: CareerVacancyDto[];
-    }>(`/search?q=${encodeURIComponent(q)}`);
-    return res ?? { businesses: [], brands: [], news: [], careers: [] };
-  },
-  async listNews(): Promise<NewsArticleDto[]> {
-    try {
-      const res = await publicClient.get<{ data: { content?: NewsArticleDto[] } }>(
-        "/news",
-      );
-      return Array.isArray(res.data?.data?.content) ? res.data.data.content : [];
-    } catch {
-      return [];
-    }
-  },
-  getArticle: (slug: string) => safeGetOne<NewsArticleDto>(`/news/${slug}`),
-  async submitEnquiry(payload: {
-    name: string;
-    company?: string;
-    email: string;
-    phone?: string;
-    countryCode?: string;
-    enquiryType: string;
-    businessId?: string;
-    subject: string;
-    message: string;
-    consentGiven: boolean;
-  }): Promise<{ referenceNumber: string; status: string }> {
-    const res = await publicClient.post<{
-      data: { referenceNumber: string; status: string };
-    }>("/enquiries", payload);
-    return res.data.data;
-  },
-};
 
 export const cmsAdminApi = {
   setToken(token: string | null) {
@@ -655,6 +496,13 @@ export const cmsAdminApi = {
   async createApplication(payload: Partial<ApplicationDto>): Promise<ApplicationDto> {
     const res = await platformClient.post<{ data: ApplicationDto }>("/applications", payload);
     return res.data.data;
+  },
+  async updateApplication(clientId: string, payload: Partial<ApplicationDto>): Promise<ApplicationDto> {
+    const res = await platformClient.put<{ data: ApplicationDto }>(`/applications/${clientId}`, payload);
+    return res.data.data;
+  },
+  async deleteApplication(clientId: string): Promise<void> {
+    await platformClient.delete(`/applications/${clientId}`);
   },
   async resolveContext(): Promise<UserContext | null> {
     try {
@@ -1017,5 +865,26 @@ export const cmsAdminApi = {
     } catch {
       return [];
     }
+  },
+  async listAllBillingPlansAdmin(): Promise<BillingPlanDto[]> {
+    const res = await platformClient.get<BillingPlanDto[]>("/billing/admin/plans");
+    return Array.isArray(res.data) ? res.data : [];
+  },
+  async createBillingPlanAdmin(payload: BillingPlanAdminRequest): Promise<BillingPlanDto> {
+    const res = await platformClient.post<BillingPlanDto>("/billing/admin/plans", payload);
+    return res.data;
+  },
+  async updateBillingPlanAdmin(
+    planId: string,
+    payload: BillingPlanAdminRequest,
+  ): Promise<BillingPlanDto> {
+    const res = await platformClient.put<BillingPlanDto>(`/billing/admin/plans/${planId}`, payload);
+    return res.data;
+  },
+  async setBillingPlanActiveAdmin(planId: string, active: boolean): Promise<BillingPlanDto> {
+    const res = await platformClient.patch<BillingPlanDto>(`/billing/admin/plans/${planId}/active`, null, {
+      params: { active },
+    });
+    return res.data;
   },
 };

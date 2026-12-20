@@ -2,7 +2,7 @@ package com.retail.platform.corporate;
 
 import com.retail.platform.catalog.Product;
 import com.retail.platform.catalog.ProductRepository;
-import com.retail.platform.inventory.InventoryStockRepository;
+import com.retail.platform.inventory.InventoryStockItemRepository;
 import com.retail.platform.sales.CustomerOrder;
 import com.retail.platform.sales.OrderService;
 import com.retail.platform.stores.StoreRepository;
@@ -38,7 +38,7 @@ class PublicStorefrontServiceUnitTests {
     @Mock
     private ProductRepository productRepository;
     @Mock
-    private InventoryStockRepository inventoryStockRepository;
+    private InventoryStockItemRepository inventoryStockRepository;
     @Mock
     private OrderService orderService;
     @Mock

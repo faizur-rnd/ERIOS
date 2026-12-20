@@ -48,4 +48,15 @@ public interface InventoryStockItemRepository extends JpaRepository<InventorySto
         WHERE i.tenant.id = :tenantId
         """)
     Object[] summarise(@Param("tenantId") UUID tenantId);
+
+    @Query("""
+        SELECT COALESCE(SUM(i.quantityAvailable), 0)
+        FROM InventoryStockItem i
+        WHERE i.tenant.id = :tenantId
+        AND i.product.id = :productId
+        """)
+    Integer sumAvailableByTenantIdAndProductId(
+        @Param("tenantId") UUID tenantId,
+        @Param("productId") UUID productId
+    );
 }

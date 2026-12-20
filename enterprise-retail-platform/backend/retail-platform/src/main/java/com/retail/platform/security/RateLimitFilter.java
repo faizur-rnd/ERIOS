@@ -8,12 +8,10 @@ import jakarta.servlet.http.HttpServletResponse;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
-import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 import java.io.IOException;
 
-@Component
 @RequiredArgsConstructor
 @Slf4j
 public class RateLimitFilter extends OncePerRequestFilter {
@@ -96,6 +94,20 @@ public class RateLimitFilter extends OncePerRequestFilter {
         // Billing webhook ingress
         if (path.startsWith("/api/billing/webhooks/")) {
             return new RateLimitRule("billing:webhook", 120, 60);
+        }
+
+        // Public unauthenticated write endpoints (anti-spam / abuse protection)
+        if ("POST".equals(method) && path.startsWith("/api/public/storefront/orders")) {
+            return new RateLimitRule("public:order", 10, 60);
+        }
+        if ("POST".equals(method) && (
+            path.startsWith("/api/public/inquiries")
+            || path.startsWith("/api/public/contact")
+            || path.startsWith("/api/public/demo-request")
+            || path.startsWith("/api/public/newsletter")
+            || path.startsWith("/api/cms/public/careers/")
+        )) {
+            return new RateLimitRule("public:write", 10, 60);
         }
 
         // Store endpoints

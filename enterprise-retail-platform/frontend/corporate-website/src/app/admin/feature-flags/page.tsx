@@ -114,7 +114,7 @@ export default function AdminFeatureFlagsPage() {
       {error ? (
         <div
           role="alert"
-          className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700"
+          className="rounded-lg border border-corp-error-30 bg-corp-error-10 px-4 py-3 text-sm text-corp-status-error"
         >
           {error}
         </div>
@@ -215,7 +215,7 @@ export default function AdminFeatureFlagsPage() {
                   <td className="px-4 py-3 text-xs">
                     {flag.defaultEnabled ? "Enabled" : "Disabled (Safe)"}
                     {flag.hasTenantOverride ? (
-                      <span className="ms-2 rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800">
+                      <span className="ms-2 rounded bg-corp-warning-10 px-1.5 py-0.5 text-[10px] font-semibold text-corp-status-warning">
                         Override
                       </span>
                     ) : null}
@@ -243,7 +243,7 @@ export default function AdminFeatureFlagsPage() {
                       aria-label={`Toggle ${flag.flagKey}`}
                       onClick={() => handleToggleTenant(flag)}
                       className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors ${
-                        flag.effectiveEnabled ? "bg-emerald-600" : "bg-slate-300"
+                        flag.effectiveEnabled ? "bg-corp-status-success" : "bg-corp-border-70"
                       }`}
                     >
                       <span
@@ -262,7 +262,7 @@ export default function AdminFeatureFlagsPage() {
                         onClick={() => handleResetTenantOverride(flag)}
                         title="Revert to global default"
                         aria-label={`Reset ${flag.flagKey} to default`}
-                        className="rounded p-1.5 text-slate-500 hover:bg-slate-100 hover:text-slate-900"
+                        className="rounded p-1.5 text-corp-secondary hover:bg-corp-border-70 hover:text-corp-heading"
                       >
                         <RotateCcw className="h-4 w-4" aria-hidden="true" />
                       </button>

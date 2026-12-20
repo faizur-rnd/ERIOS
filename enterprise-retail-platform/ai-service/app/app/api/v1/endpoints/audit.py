@@ -7,11 +7,18 @@ from typing import List, Optional
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 
-from app.core.auth import get_current_tenant, get_current_user
+from app.core.auth import TokenData, get_current_tenant, get_current_token_data, get_current_user
 from app.models.audit import AuditAction, AuditSeverity
 from app.services.audit import audit_service
 
 router = APIRouter()
+
+PLATFORM_ADMIN_ROLES = {"PLATFORM_SUPER_ADMIN", "SUPER_ADMIN", "PLATFORM_ADMIN"}
+
+
+def _is_platform_admin(token_data: TokenData) -> bool:
+    normalized = {r.removeprefix("ROLE_").upper() for r in token_data.roles}
+    return bool(normalized & PLATFORM_ADMIN_ROLES)
 
 
 # Request/Response models
@@ -243,12 +250,30 @@ async def get_audit_stats(
 @router.post("/policies", response_model=FailurePolicyResponse, status_code=201)
 async def create_failure_policy(
     policy: FailurePolicyCreate,
-    tenant_id: str = Depends(get_current_tenant),
+    token_data: TokenData = Depends(get_current_token_data),
 ):
-    """Create a new audit failure policy (platform admin only for global)"""
-    # TODO: Add platform admin check for global policies (tenant_id=None)
+    """Create a new audit failure policy (platform admin only for global or cross-tenant policies)"""
+    is_admin = _is_platform_admin(token_data)
+    target_tenant_id = policy.tenant_id
+
+    if target_tenant_id is None and not is_admin:
+        raise HTTPException(
+            status_code=403,
+            detail="Platform administrator role required to create global audit policies",
+        )
+    if target_tenant_id is not None and target_tenant_id != token_data.tenant_id and not is_admin:
+        raise HTTPException(
+            status_code=403,
+            detail="Not authorized to create audit policies for another tenant",
+        )
+    if policy.on_audit_failure not in {"BLOCK", "ALLOW", "DEGRADE"}:
+        raise HTTPException(
+            status_code=400,
+            detail="on_audit_failure must be one of BLOCK, ALLOW, or DEGRADE",
+        )
+
     created = await audit_service.create_failure_policy(
-        tenant_id=policy.tenant_id,
+        tenant_id=target_tenant_id,
         policy_name=policy.policy_name,
         on_audit_failure=policy.on_audit_failure,
         max_retries=policy.max_retries,
@@ -279,22 +304,60 @@ async def create_failure_policy(
 
 @router.get("/policies", response_model=List[FailurePolicyResponse])
 async def list_failure_policies(
-    tenant_id: str = Depends(get_current_tenant),
+    token_data: TokenData = Depends(get_current_token_data),
 ):
-    """List audit failure policies for a tenant"""
-    # TODO: Implement listing
-    return []
+    """List audit failure policies visible to the caller's tenant (or all for platform admins)"""
+    is_admin = _is_platform_admin(token_data)
+    policies = await audit_service.list_failure_policies(
+        tenant_id=None if is_admin else token_data.tenant_id,
+        include_global=True,
+    )
+    return [
+        FailurePolicyResponse(
+            id=str(p.id),
+            tenant_id=p.tenant_id,
+            policy_name=p.policy_name,
+            on_audit_failure=p.on_audit_failure,
+            max_retries=p.max_retries,
+            retry_delay_seconds=p.retry_delay_seconds,
+            retry_backoff_multiplier=p.retry_backoff_multiplier,
+            alert_on_failure=p.alert_on_failure,
+            alert_channels=p.alert_channels,
+            escalate_after_failures=p.escalate_after_failures,
+            description=p.description,
+            is_active=p.is_active,
+            created_at=p.created_at.isoformat(),
+            updated_at=p.updated_at.isoformat(),
+        )
+        for p in policies
+    ]
 
 
 @router.patch("/policies/{policy_id}", response_model=FailurePolicyResponse)
 async def update_failure_policy(
     policy_id: str,
     policy: FailurePolicyUpdate,
-    tenant_id: str = Depends(get_current_tenant),
+    token_data: TokenData = Depends(get_current_token_data),
 ):
-    """Update an audit failure policy"""
+    """Update an audit failure policy with tenant ownership verification"""
     updates = policy.model_dump(exclude_unset=True)
-    updated = await audit_service.update_failure_policy(policy_id, **updates)
+    if "on_audit_failure" in updates and updates["on_audit_failure"] not in {"BLOCK", "ALLOW", "DEGRADE"}:
+        raise HTTPException(
+            status_code=400,
+            detail="on_audit_failure must be one of BLOCK, ALLOW, or DEGRADE",
+        )
+    try:
+        updated = await audit_service.update_failure_policy(
+            policy_id,
+            tenant_id=token_data.tenant_id,
+            is_platform_admin=_is_platform_admin(token_data),
+            **updates,
+        )
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc))
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Invalid policy ID format")
+
     if not updated:
         raise HTTPException(status_code=404, detail="Policy not found")
     return FailurePolicyResponse(
@@ -318,17 +381,25 @@ async def update_failure_policy(
 # Queue management endpoints
 @router.post("/queue/process", response_model=QueueStatsResponse)
 async def process_audit_queue(
-    tenant_id: str = Depends(get_current_tenant),
+    token_data: TokenData = Depends(get_current_token_data),
 ):
-    """Manually trigger audit queue processing"""
+    """Manually trigger audit queue processing (platform admin only)"""
+    if not _is_platform_admin(token_data):
+        raise HTTPException(
+            status_code=403,
+            detail="Platform administrator role required to trigger audit queue processing",
+        )
     stats = await audit_service.process_write_queue()
     return QueueStatsResponse(**stats)
 
 
 @router.get("/queue/stats", response_model=QueueStatsResponse)
 async def get_queue_stats(
-    tenant_id: str = Depends(get_current_tenant),
+    token_data: TokenData = Depends(get_current_token_data),
 ):
-    """Get audit write queue statistics"""
-    # TODO: Implement queue stats
-    return QueueStatsResponse(processed=0, succeeded=0, failed=0, dead_letter=0)
+    """Get audit write queue statistics scoped by tenant (or global for platform admins)"""
+    is_admin = _is_platform_admin(token_data)
+    stats = await audit_service.get_queue_stats(
+        tenant_id=None if is_admin else token_data.tenant_id
+    )
+    return QueueStatsResponse(**stats)

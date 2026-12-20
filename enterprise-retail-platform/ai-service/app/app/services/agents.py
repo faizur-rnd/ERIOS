@@ -9,11 +9,11 @@ from typing import Any, Dict, List, Optional
 
 import structlog
 from fastapi.responses import StreamingResponse
-from openai import AsyncOpenAI
 from sqlalchemy import select
 
 from app.core.config import settings
 from app.core.database import async_session_maker
+from app.core.openai_client import get_openai_client
 from app.models.agents import Agent as AgentModel
 from app.models.agents import AgentExecution as AgentExecutionModel
 from app.services.audit import AuditAction, AuditSeverity, audit_service
@@ -25,7 +25,7 @@ class AgentService:
     """Service for managing AI agents with PostgreSQL persistence"""
 
     def __init__(self):
-        self.client = AsyncOpenAI(api_key=settings.OPENAI_API_KEY) if settings.OPENAI_API_KEY else None
+        self.client = get_openai_client()
 
     async def create_agent(self, config: Any) -> Dict[str, Any]:
         """Create a new agent"""

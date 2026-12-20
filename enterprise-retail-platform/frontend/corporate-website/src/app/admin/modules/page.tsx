@@ -97,7 +97,7 @@ export default function AdminModulesPage() {
       </div>
 
       {error ? (
-        <div role="alert" className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+        <div role="alert" className="rounded-lg border border-corp-error-30 bg-corp-error-10 px-4 py-3 text-sm text-corp-status-error">
           {error}
         </div>
       ) : null}
@@ -182,7 +182,7 @@ export default function AdminModulesPage() {
                   <td className="px-4 py-3 font-mono text-xs font-medium">
                     {mod.moduleKey}
                     {mod.isCore ? (
-                      <span className="ms-2 inline-flex items-center gap-1 rounded bg-slate-200 px-1.5 py-0.5 text-[10px] font-semibold text-slate-700">
+                      <span className="ms-2 inline-flex items-center gap-1 rounded bg-corp-border-70 px-1.5 py-0.5 text-[10px] font-semibold text-corp-heading">
                         <Lock className="h-2.5 w-2.5" aria-hidden="true" />
                         Core
                       </span>
@@ -225,7 +225,7 @@ export default function AdminModulesPage() {
                       }
                       onClick={() => handleToggle(mod)}
                       className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors disabled:cursor-not-allowed disabled:opacity-60 ${
-                        mod.isEnabled ? "bg-emerald-600" : "bg-slate-300"
+                        mod.isEnabled ? "bg-corp-status-success" : "bg-corp-border-70"
                       }`}
                     >
                       <span
@@ -243,7 +243,7 @@ export default function AdminModulesPage() {
                         type="button"
                         onClick={() => handleDelete(mod)}
                         aria-label={`Delete ${mod.moduleNameEn}`}
-                        className="rounded p-1.5 text-slate-400 hover:bg-red-50 hover:text-red-600"
+                        className="rounded p-1.5 text-corp-secondary hover:bg-corp-error-10 hover:text-corp-status-error"
                       >
                         <Trash2 className="h-4 w-4" aria-hidden="true" />
                       </button>

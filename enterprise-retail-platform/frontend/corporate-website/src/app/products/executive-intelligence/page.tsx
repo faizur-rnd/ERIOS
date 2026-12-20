@@ -21,7 +21,7 @@ export default function ExecutiveIntelligencePage() {
                 <span>/</span>
                 <span className="text-foreground">Executive Intelligence</span>
               </nav>
-              <span className="inline-block rounded-full bg-gray-100 text-gray-800 px-4 py-1.5 text-sm font-medium mb-6">
+              <span className="inline-block rounded-full bg-corp-border-70 text-corp-heading px-4 py-1.5 text-sm font-medium mb-6">
                 Coming Soon
               </span>
               <h1 className="text-4xl md:text-6xl font-bold tracking-tight text-foreground">

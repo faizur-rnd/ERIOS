@@ -1,8 +1,24 @@
 "use client";
 
-import React from "react";
-import { motion, useReducedMotion } from "framer-motion";
+import React, { useEffect, useRef, useState } from "react";
 import { cn } from "@/lib/utils";
+
+function usePrefersReducedMotion(): boolean {
+  const [reduced, setReduced] = useState(false);
+
+  useEffect(() => {
+    if (typeof window === "undefined" || typeof window.matchMedia !== "function") {
+      return;
+    }
+    const mq = window.matchMedia("(prefers-reduced-motion: reduce)");
+    setReduced(mq.matches);
+    const onChange = (event: MediaQueryListEvent) => setReduced(event.matches);
+    mq.addEventListener("change", onChange);
+    return () => mq.removeEventListener("change", onChange);
+  }, []);
+
+  return reduced;
+}
 
 interface RevealProps {
   children: React.ReactNode;
@@ -17,32 +33,57 @@ export function Reveal({
   delayMs = 0,
   direction = "up",
 }: RevealProps) {
-  const prefersReduced = useReducedMotion();
+  const ref = useRef<HTMLDivElement>(null);
+  const prefersReduced = usePrefersReducedMotion();
+  const [visible, setVisible] = useState(false);
+
+  useEffect(() => {
+    if (prefersReduced) {
+      setVisible(true);
+      return;
+    }
+    const node = ref.current;
+    if (!node || typeof IntersectionObserver === "undefined") {
+      setVisible(true);
+      return;
+    }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          setVisible(true);
+          observer.disconnect();
+        }
+      },
+      { threshold: 0.15 },
+    );
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [prefersReduced]);
 
   if (prefersReduced) {
     return <div className={cn("opacity-100", className)}>{children}</div>;
   }
 
   return (
-    <motion.div
-      initial={{
-        opacity: 0,
-        y: direction === "up" ? 20 : 0,
+    <div
+      ref={ref}
+      style={{
+        transitionDuration: "550ms",
+        transitionDelay: `${delayMs}ms`,
+        transitionTimingFunction: "cubic-bezier(0.22, 1, 0.36, 1)",
       }}
-      whileInView={{
-        opacity: 1,
-        y: 0,
-      }}
-      viewport={{ once: true, amount: 0.15 }}
-      transition={{
-        duration: 0.55,
-        delay: delayMs / 1000,
-        ease: [0.22, 1, 0.36, 1],
-      }}
-      className={cn(className)}
+      className={cn(
+        "transition-[opacity,transform]",
+        visible
+          ? "translate-y-0 opacity-100"
+          : direction === "up"
+            ? "translate-y-5 opacity-0"
+            : "opacity-0",
+        className,
+      )}
     >
       {children}
-    </motion.div>
+    </div>
   );
 }
 
@@ -53,25 +94,52 @@ interface StaggerItemProps {
 }
 
 export function StaggerItem({ children, index, className }: StaggerItemProps) {
-  const prefersReduced = useReducedMotion();
+  const ref = useRef<HTMLDivElement>(null);
+  const prefersReduced = usePrefersReducedMotion();
+  const [visible, setVisible] = useState(false);
+
+  useEffect(() => {
+    if (prefersReduced) {
+      setVisible(true);
+      return;
+    }
+    const node = ref.current;
+    if (!node || typeof IntersectionObserver === "undefined") {
+      setVisible(true);
+      return;
+    }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          setVisible(true);
+          observer.disconnect();
+        }
+      },
+      { threshold: 0.12 },
+    );
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [prefersReduced]);
 
   if (prefersReduced) {
     return <div className={cn("opacity-100", className)}>{children}</div>;
   }
 
   return (
-    <motion.div
-      initial={{ opacity: 0, y: 18 }}
-      whileInView={{ opacity: 1, y: 0 }}
-      viewport={{ once: true, amount: 0.12 }}
-      transition={{
-        duration: 0.45,
-        delay: Math.min(index * 0.08, 0.48),
-        ease: [0.22, 1, 0.36, 1],
+    <div
+      ref={ref}
+      style={{
+        transitionDuration: "450ms",
+        transitionDelay: `${Math.min(index * 80, 480)}ms`,
+        transitionTimingFunction: "cubic-bezier(0.22, 1, 0.36, 1)",
       }}
-      className={cn(className)}
+      className={cn(
+        "transition-[opacity,transform]",
+        visible ? "translate-y-0 opacity-100" : "translate-y-[18px] opacity-0",
+        className,
+      )}
     >
       {children}
-    </motion.div>
+    </div>
   );
 }

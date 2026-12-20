@@ -4,7 +4,7 @@ import LocalizedHomePage, {
 } from "./[locale]/page";
 import { LocaleDocumentSync } from "@/components/common/LocaleDocumentSync";
 
-export const dynamic = "force-dynamic";
+export const revalidate = 60;
 
 export async function generateMetadata(): Promise<Metadata> {
   return generateLocalizedMetadata({ params: Promise.resolve({ locale: "en" }) });

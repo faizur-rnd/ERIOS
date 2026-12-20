@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { AccentCTA } from "@/components/content/AccentCTA";
 import { HERO_SLIDES } from "@/lib/siteContent";
@@ -22,9 +21,20 @@ export function HeroSlider({ slides: customSlides }: HeroSliderProps) {
   const slides = customSlides && customSlides.length > 0 ? customSlides : HERO_SLIDES;
   const [index, setIndex] = useState(0);
   const [paused, setPaused] = useState(false);
-  const prefersReduced = useReducedMotion();
+  const [prefersReduced, setPrefersReduced] = useState(false);
   const safeIndex = index % slides.length;
   const slide = slides[safeIndex];
+
+  useEffect(() => {
+    if (typeof window === "undefined" || typeof window.matchMedia !== "function") {
+      return;
+    }
+    const mq = window.matchMedia("(prefers-reduced-motion: reduce)");
+    setPrefersReduced(mq.matches);
+    const onChange = (event: MediaQueryListEvent) => setPrefersReduced(event.matches);
+    mq.addEventListener("change", onChange);
+    return () => mq.removeEventListener("change", onChange);
+  }, []);
 
   useEffect(() => {
     if (paused || prefersReduced || slides.length <= 1) return;
@@ -49,42 +59,41 @@ export function HeroSlider({ slides: customSlides }: HeroSliderProps) {
       onBlur={() => setPaused(false)}
     >
       <div className="absolute inset-0 z-0" aria-hidden="true">
-        <AnimatePresence mode="sync">
-          <motion.div
-            key={slide.heading + safeIndex}
-            initial={prefersReduced ? { opacity: 1 } : { opacity: 0, scale: 1.04 }}
-            animate={{ opacity: 1, scale: 1 }}
-            exit={prefersReduced ? { opacity: 0 } : { opacity: 0 }}
-            transition={{ duration: 0.9, ease: [0.22, 1, 0.36, 1] }}
-            className="absolute inset-0 bg-cover bg-no-repeat"
-            style={{
-              backgroundImage: `url('${slide.imageUrl}')`,
-              backgroundPosition: "center 35%",
-            }}
-          />
-        </AnimatePresence>
+        {slides.map((item, slideIdx) => {
+          const isActive = slideIdx === safeIndex;
+          return (
+            <div
+              key={item.heading + slideIdx}
+              className={`absolute inset-0 bg-cover bg-no-repeat ${
+                prefersReduced
+                  ? ""
+                  : "transition-[opacity,transform] duration-700 ease-[cubic-bezier(0.22,1,0.36,1)]"
+              } ${isActive ? "scale-100 opacity-100" : "pointer-events-none scale-[1.03] opacity-0"}`}
+              style={{
+                backgroundImage: `url('${item.imageUrl}')`,
+                backgroundPosition: "center 35%",
+              }}
+            />
+          );
+        })}
         <div className="absolute inset-0 bg-gradient-to-r from-[rgba(38,55,70,0.95)] via-[rgba(38,55,70,0.75)] to-[rgba(38,55,70,0.2)]" />
       </div>
 
       <div className="container relative z-10 px-6 py-24 md:px-10 lg:py-32">
-        <AnimatePresence mode="wait">
-          <motion.div
-            key={safeIndex}
-            initial={prefersReduced ? { opacity: 1 } : { opacity: 0, y: 18 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={prefersReduced ? { opacity: 0 } : { opacity: 0, y: -10 }}
-            transition={{ duration: 0.55, ease: [0.22, 1, 0.36, 1] }}
-            className="max-w-3xl"
-          >
-            <h1 className="mb-6 text-5xl font-medium leading-tight text-white md:text-6xl lg:text-7xl">
-              {slide.heading}
-            </h1>
-            <p className="mb-8 text-xl tracking-wide text-white/90 md:text-2xl">
-              {slide.supporting}
-            </p>
-            <AccentCTA href={slide.ctaHref} label={slide.ctaLabel} />
-          </motion.div>
-        </AnimatePresence>
+        <div
+          key={safeIndex}
+          className={`max-w-3xl ${
+            prefersReduced ? "" : "animate-[corp-fade-in_550ms_cubic-bezier(0.22,1,0.36,1)]"
+          }`}
+        >
+          <h1 className="mb-6 text-5xl font-medium leading-tight text-white md:text-6xl lg:text-7xl">
+            {slide.heading}
+          </h1>
+          <p className="mb-8 text-xl tracking-wide text-white/90 md:text-2xl">
+            {slide.supporting}
+          </p>
+          <AccentCTA href={slide.ctaHref} label={slide.ctaLabel} />
+        </div>
 
         {slides.length > 1 ? (
           <div

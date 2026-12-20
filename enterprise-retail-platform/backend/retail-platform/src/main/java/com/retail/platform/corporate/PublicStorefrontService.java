@@ -4,7 +4,7 @@ import com.retail.platform.catalog.Product;
 import com.retail.platform.catalog.ProductRepository;
 import com.retail.platform.common.PageResponse;
 import com.retail.platform.inventory.InventoryStockItem;
-import com.retail.platform.inventory.InventoryStockRepository;
+import com.retail.platform.inventory.InventoryStockItemRepository;
 import com.retail.platform.sales.CustomerOrder;
 import com.retail.platform.sales.OrderService;
 import com.retail.platform.stores.Store;
@@ -36,7 +36,7 @@ public class PublicStorefrontService {
     private final TenantRepository tenantRepository;
     private final StoreRepository storeRepository;
     private final ProductRepository productRepository;
-    private final InventoryStockRepository inventoryStockRepository;
+    private final InventoryStockItemRepository inventoryStockRepository;
     private final OrderService orderService;
     private final PlatformTransactionManager transactionManager;
 
@@ -59,7 +59,7 @@ public class PublicStorefrontService {
             List<PublicProductDto> filtered = products.stream()
                     .filter(p -> category == null || category.isBlank() || "all".equalsIgnoreCase(category)
                             || (p.getCategory() != null && category.equalsIgnoreCase(p.getCategory().getName())))
-                    .map(p -> toPublicProductDto(p, storeId))
+                    .map(p -> toPublicProductDto(p, tenantId, storeId))
                     .toList();
 
             int from = Math.min(safePage * safeSize, filtered.size());
@@ -85,7 +85,7 @@ public class PublicStorefrontService {
                     .filter(p -> p.getTenant().getId().equals(tenantId)
                             && p.getStatus() == Product.ProductStatus.ACTIVE)
                     .orElseThrow(() -> new EntityNotFoundException("Product not found: " + productId));
-            return toPublicProductDto(product, storeId);
+            return toPublicProductDto(product, tenantId, storeId);
         });
     }
 
@@ -187,12 +187,16 @@ public class PublicStorefrontService {
         }
     }
 
-    private PublicProductDto toPublicProductDto(Product product, UUID storeId) {
-        int availableStock = 50;
+    private PublicProductDto toPublicProductDto(Product product, UUID tenantId, UUID storeId) {
+        int availableStock;
         if (storeId != null) {
-            availableStock = inventoryStockRepository.findByStoreIdAndProductId(storeId, product.getId())
+            availableStock = inventoryStockRepository
+                    .findByTenantIdAndStoreIdAndProductId(tenantId, storeId, product.getId())
                     .map(InventoryStockItem::getQuantityAvailable)
                     .orElse(0);
+        } else {
+            Integer total = inventoryStockRepository.sumAvailableByTenantIdAndProductId(tenantId, product.getId());
+            availableStock = total != null ? Math.max(0, total) : 0;
         }
 
         return PublicProductDto.builder()

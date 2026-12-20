@@ -37,7 +37,7 @@ import { GlassCard, GlassFeatureCard, GlassPanel } from "@/components/common/Gla
 import { Reveal } from "@/components/common/Reveal";
 import { EmptyState } from "@/components/common/EmptyState";
 
-export const dynamic = "force-dynamic";
+export const revalidate = 60;
 
 export async function generateMetadata({
   params,

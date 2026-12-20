@@ -1,11 +1,27 @@
 # Local profile overrides (active by default)
 spring:
+  jpa:
+    properties:
+      hibernate:
+        format_sql: true
+        use_sql_comments: true
   cache:
     type: ${SPRING_CACHE_TYPE:simple}
   rabbitmq:
     listener:
       simple:
         auto-startup: ${SPRING_RABBITMQ_AUTO_STARTUP:false}
+
+management:
+  tracing:
+    sampling:
+      probability: ${MANAGEMENT_TRACING_SAMPLE_RATE:1.0}
+
+springdoc:
+  api-docs:
+    enabled: ${SPRINGDOC_API_DOCS_ENABLED:true}
+  swagger-ui:
+    enabled: ${SPRINGDOC_SWAGGER_UI_ENABLED:true}
 
 app:
   bootstrap:
@@ -17,7 +33,7 @@ app:
       password: ${APP_AUTH_DEV_PASSWORD:admin}
     native:
       enabled: ${APP_AUTH_NATIVE_ENABLED:true}
-      jwt-secret: ${APP_AUTH_NATIVE_JWT_SECRET:cd0f0159c5d039effa9d1e15baa0dd990d75705a3a92e8d06fa11b8dc227c5aa}
+      jwt-secret: ${APP_AUTH_NATIVE_JWT_SECRET:}
     keycloak:
       enabled: ${APP_AUTH_KEYCLOAK_ENABLED:false}
     cookie:

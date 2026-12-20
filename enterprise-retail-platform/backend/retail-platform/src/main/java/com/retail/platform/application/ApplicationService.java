@@ -4,10 +4,13 @@ import com.retail.platform.tenancy.TenantContext;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.security.access.AccessDeniedException;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import com.retail.platform.common.ApiResponse;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.security.SecureRandom;
+import java.util.Base64;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -22,8 +25,11 @@ import java.util.UUID;
 @Slf4j
 public class ApplicationService {
 
+    private static final SecureRandom SECURE_RANDOM = new SecureRandom();
+
     private final OAuthClientRepository clientRepository;
     private final OAuthScopeRepository scopeRepository;
+    private final PasswordEncoder passwordEncoder;
 
     // ---------------------------------------------------------------- clients
 
@@ -48,7 +54,13 @@ public class ApplicationService {
 
     @Transactional(readOnly = true)
     public Optional<ClientDto> getClientByClientId(String clientId) {
-        return clientRepository.findByClientId(clientId).map(this::toClientDto);
+        UUID tenantId = TenantContext.getCurrentTenantIdAsUuid();
+        if (tenantId == null) {
+            return Optional.empty();
+        }
+        return clientRepository.findByClientId(clientId)
+            .filter(c -> tenantId.equals(c.getTenantId()))
+            .map(this::toClientDto);
     }
 
     @Transactional
@@ -60,10 +72,13 @@ public class ApplicationService {
         if (clientRepository.existsByClientId(request.getClientId())) {
             throw new IllegalArgumentException("Client with client_id " + request.getClientId() + " already exists");
         }
+        String rawSecret = (request.getClientSecret() != null && !request.getClientSecret().isBlank())
+            ? request.getClientSecret()
+            : generateClientSecret();
         OAuthClient client = new OAuthClient();
         client.setTenantId(tenantId);
         client.setClientId(request.getClientId());
-        client.setClientSecret(request.getClientSecret());
+        client.setClientSecret(passwordEncoder.encode(rawSecret));
         client.setName(request.getName());
         client.setDescription(request.getDescription());
         client.setStatus("ACTIVE");
@@ -204,11 +219,17 @@ public class ApplicationService {
         if (Boolean.TRUE.equals(client.getIsSystem())) {
             throw new AccessDeniedException("System clients cannot have secrets rotated");
         }
-        String newSecret = UUID.randomUUID().toString();
-        client.setClientSecret(newSecret);
+        String newSecret = generateClientSecret();
+        client.setClientSecret(passwordEncoder.encode(newSecret));
         clientRepository.save(client);
         ClientSecretResponse response = new ClientSecretResponse(newSecret);
         return ApiResponse.success(response);
+    }
+
+    private String generateClientSecret() {
+        byte[] bytes = new byte[32];
+        SECURE_RANDOM.nextBytes(bytes);
+        return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
     }
 
     @Transactional
@@ -278,7 +299,8 @@ public class ApplicationService {
         ClientDto dto = new ClientDto();
         dto.setId(client.getId());
         dto.setClientId(client.getClientId());
-        dto.setClientSecret(client.getClientSecret());
+        // Never expose stored client secrets or hashes in read responses
+        dto.setClientSecret(null);
         dto.setName(client.getName());
         dto.setDescription(client.getDescription());
         dto.setTenantId(client.getTenantId());

@@ -11,7 +11,7 @@ import { SectionWrapper } from "@/components/content/SectionWrapper";
 import { GlassCard } from "@/components/common/GlassPanel";
 import { EmptyState } from "@/components/common/EmptyState";
 
-export const dynamic = "force-dynamic";
+export const revalidate = 60;
 
 export async function generateMetadata({
   params,

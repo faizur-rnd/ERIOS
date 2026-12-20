@@ -22,17 +22,24 @@ spec:
       terminationGracePeriodSeconds: 30
       securityContext:
         runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
       containers:
         - name: ai-service
           image: "{{ .Values.aiService.image.repository }}:{{ .Values.aiService.image.tag }}"
           imagePullPolicy: {{ .Values.aiService.image.pullPolicy }}
           ports:
             - containerPort: {{ .Values.aiService.port }}
+          env:
+            - name: ENVIRONMENT
+              value: {{ ternary "production" "development" (eq .Values.global.environment "prod") | quote }}
           envFrom:
             - secretRef:
                 name: {{ .Values.global.existingSecretName }}
           securityContext:
             allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
           resources:
             {{- toYaml .Values.aiService.resources | nindent 12 }}
           readinessProbe:

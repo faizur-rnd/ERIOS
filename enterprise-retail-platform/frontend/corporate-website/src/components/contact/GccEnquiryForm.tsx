@@ -3,7 +3,7 @@
 import React, { useState } from "react";
 import { CheckCircle2, Send } from "lucide-react";
 import { getDictionary, type Locale } from "@/lib/i18n";
-import { cmsPublicApi, pickLocalized } from "@/lib/cmsApi";
+import { cmsPublicApi, pickLocalized } from "@/lib/cmsPublicApi";
 import type { BusinessDivisionDto } from "@/types/cms";
 
 interface GccEnquiryFormProps {

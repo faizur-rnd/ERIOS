@@ -7,7 +7,7 @@ import { LocaleFooter } from "@/components/layout/LocaleFooter";
 import { SectionWrapper } from "@/components/content/SectionWrapper";
 import { GCCExplorer } from "@/components/regional/GCCExplorer";
 
-export const dynamic = "force-dynamic";
+export const revalidate = 60;
 
 export async function generateMetadata({
   params,

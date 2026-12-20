@@ -20,18 +20,25 @@ export interface PaginatedResponse<T> {
 class ApiClient {
   private client: AxiosInstance;
   private baseURL: string;
+  private onUnauthorized?: () => void;
 
-  constructor(baseURL: string = "/api/backend") {
+  constructor(baseURL: string = "/api/backend", options?: { onUnauthorized?: () => void }) {
     this.baseURL = baseURL;
+    this.onUnauthorized = options?.onUnauthorized;
     this.client = axios.create({
       baseURL,
       timeout: 30000,
+      withCredentials: true,
       headers: {
         "Content-Type": "application/json",
       },
     });
 
     this.setupInterceptors();
+  }
+
+  setUnauthorizedHandler(handler: (() => void) | undefined) {
+    this.onUnauthorized = handler;
   }
 
   private setupInterceptors() {
@@ -51,7 +58,10 @@ class ApiClient {
         }
 
         // Add request ID for tracing
-        config.headers["X-Request-ID"] = crypto.randomUUID();
+        config.headers["X-Request-ID"] =
+          typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+            ? crypto.randomUUID()
+            : `req-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
 
         return config;
       },
@@ -62,11 +72,8 @@ class ApiClient {
     this.client.interceptors.response.use(
       (response) => response,
       (error: AxiosError<ApiError>) => {
-        if (error.response?.status === 401) {
-          // Handle unauthorized - redirect to login
-          if (typeof window !== "undefined") {
-            window.location.href = "/login";
-          }
+        if (error.response?.status === 401 && this.onUnauthorized) {
+          this.onUnauthorized();
         }
         return Promise.reject(this.normalizeError(error));
       }

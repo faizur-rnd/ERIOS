@@ -49,6 +49,12 @@ public class DatabaseConfig {
     @Value("${spring.datasource.hikari.leak-detection-threshold:60000}")
     private long leakDetectionThreshold;
 
+    @Value("${spring.jpa.properties.hibernate.format_sql:false}")
+    private boolean hibernateFormatSql;
+
+    @Value("${spring.jpa.properties.hibernate.use_sql_comments:false}")
+    private boolean hibernateUseSqlComments;
+
     @Bean
     @Primary
     public DataSource dataSource() {
@@ -223,23 +229,13 @@ public class DatabaseConfig {
             TenantContext.getCurrentLegalEntityId(),
             TenantContext.getCurrentUserRoles(),
             TenantContext.getCurrentUserPermissions(),
-            TenantContext.isCurrentCrossStoreRequest()
+            TenantContext.isCurrentCrossStoreRequest(),
+            TenantContext.isBootstrapMode()
         );
-        setBootstrapModeGuc(conn, TenantContext.isBootstrapMode(), isLocal);
     }
 
     private static void clearRlsContext(java.sql.Connection conn) throws java.sql.SQLException {
-        applyRlsContext(conn, false, "", "", "", "", "", "", "", "", false);
-        setBootstrapModeGuc(conn, false, false);
-    }
-
-    private static void setBootstrapModeGuc(java.sql.Connection conn, boolean enabled, boolean isLocal)
-            throws java.sql.SQLException {
-        try (java.sql.PreparedStatement ps = conn.prepareStatement("SELECT set_config('app.bootstrap_mode', ?, ?)")) {
-            ps.setString(1, enabled ? "true" : "");
-            ps.setBoolean(2, isLocal);
-            ps.execute();
-        }
+        applyRlsContext(conn, false, "", "", "", "", "", "", "", "", false, false);
     }
 
     public static void applyRlsContext(
@@ -254,6 +250,35 @@ public class DatabaseConfig {
             String userRoles,
             String userPermissions,
             Boolean isCrossStoreRequest) throws java.sql.SQLException {
+        applyRlsContext(
+            conn,
+            isLocal,
+            tenantId,
+            userId,
+            storeId,
+            regionId,
+            countryId,
+            legalEntityId,
+            userRoles,
+            userPermissions,
+            isCrossStoreRequest,
+            null
+        );
+    }
+
+    private static void applyRlsContext(
+            java.sql.Connection conn,
+            boolean isLocal,
+            String tenantId,
+            String userId,
+            String storeId,
+            String regionId,
+            String countryId,
+            String legalEntityId,
+            String userRoles,
+            String userPermissions,
+            Boolean isCrossStoreRequest,
+            Boolean bootstrapMode) throws java.sql.SQLException {
         validateOptionalUuid(tenantId, "app.current_tenant_id");
         validateOptionalUuid(userId, "app.current_user_id");
         validateOptionalUuid(storeId, "app.current_store_id");
@@ -261,16 +286,28 @@ public class DatabaseConfig {
         validateOptionalUuid(countryId, "app.current_country_id");
         validateOptionalUuid(legalEntityId, "app.current_legal_entity_id");
 
-        try (java.sql.PreparedStatement ps = conn.prepareStatement(
-                "SELECT set_config('app.current_tenant_id', ?, ?), " +
-                "set_config('app.current_user_id', ?, ?), " +
-                "set_config('app.current_store_id', ?, ?), " +
-                "set_config('app.current_region_id', ?, ?), " +
-                "set_config('app.current_country_id', ?, ?), " +
-                "set_config('app.current_legal_entity_id', ?, ?), " +
-                "set_config('app.current_user_roles', ?, ?), " +
-                "set_config('app.current_user_permissions', ?, ?), " +
-                "set_config('app.is_cross_store_request', ?, ?)")) {
+        String sql = bootstrapMode != null
+            ? "SELECT set_config('app.current_tenant_id', ?, ?), " +
+              "set_config('app.current_user_id', ?, ?), " +
+              "set_config('app.current_store_id', ?, ?), " +
+              "set_config('app.current_region_id', ?, ?), " +
+              "set_config('app.current_country_id', ?, ?), " +
+              "set_config('app.current_legal_entity_id', ?, ?), " +
+              "set_config('app.current_user_roles', ?, ?), " +
+              "set_config('app.current_user_permissions', ?, ?), " +
+              "set_config('app.is_cross_store_request', ?, ?), " +
+              "set_config('app.bootstrap_mode', ?, ?)"
+            : "SELECT set_config('app.current_tenant_id', ?, ?), " +
+              "set_config('app.current_user_id', ?, ?), " +
+              "set_config('app.current_store_id', ?, ?), " +
+              "set_config('app.current_region_id', ?, ?), " +
+              "set_config('app.current_country_id', ?, ?), " +
+              "set_config('app.current_legal_entity_id', ?, ?), " +
+              "set_config('app.current_user_roles', ?, ?), " +
+              "set_config('app.current_user_permissions', ?, ?), " +
+              "set_config('app.is_cross_store_request', ?, ?)";
+
+        try (java.sql.PreparedStatement ps = conn.prepareStatement(sql)) {
             setNullableString(ps, 1, tenantId);
             ps.setBoolean(2, isLocal);
             setNullableString(ps, 3, userId);
@@ -289,6 +326,10 @@ public class DatabaseConfig {
             ps.setBoolean(16, isLocal);
             setNullableString(ps, 17, isCrossStoreRequest != null ? isCrossStoreRequest.toString() : null);
             ps.setBoolean(18, isLocal);
+            if (bootstrapMode != null) {
+                ps.setString(19, Boolean.TRUE.equals(bootstrapMode) ? "true" : "");
+                ps.setBoolean(20, isLocal);
+            }
             ps.execute();
         }
     }
@@ -331,8 +372,8 @@ public class DatabaseConfig {
 
         Properties properties = new Properties();
         properties.setProperty("hibernate.dialect", "org.hibernate.dialect.PostgreSQLDialect");
-        properties.setProperty("hibernate.format_sql", "true");
-        properties.setProperty("hibernate.use_sql_comments", "true");
+        properties.setProperty("hibernate.format_sql", String.valueOf(hibernateFormatSql));
+        properties.setProperty("hibernate.use_sql_comments", String.valueOf(hibernateUseSqlComments));
         properties.setProperty("hibernate.jdbc.time_zone", "UTC");
         properties.setProperty("hibernate.default_batch_fetch_size", "20");
         properties.setProperty("hibernate.jdbc.batch_size", "20");

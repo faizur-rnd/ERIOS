@@ -139,8 +139,8 @@ export default function AdminScheduleCalendarPage() {
                       <span
                         className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${
                           item.status === "SCHEDULED"
-                            ? "bg-amber-100 text-amber-800"
-                            : "bg-emerald-100 text-emerald-800"
+                            ? "bg-corp-warning-10 text-corp-status-warning"
+                            : "bg-corp-success-10 text-corp-status-success"
                         }`}
                       >
                         {item.status}

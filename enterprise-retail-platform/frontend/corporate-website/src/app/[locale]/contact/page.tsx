@@ -7,7 +7,7 @@ import { SectionWrapper } from "@/components/content/SectionWrapper";
 import { GlassCard } from "@/components/common/GlassPanel";
 import { GccEnquiryForm } from "@/components/contact/GccEnquiryForm";
 
-export const dynamic = "force-dynamic";
+export const revalidate = 60;
 
 export default async function LocalizedContactPage({
   params,

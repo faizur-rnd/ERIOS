@@ -4,7 +4,8 @@ import { useEffect, useState } from "react";
 import { Header } from "@/components/layout/Header";
 import { Footer } from "@/components/layout/Footer";
 import { Card, CardContent } from "@/components/ui/Card";
-import { cmsPublicApi, pickLocalized } from "@/lib/cmsApi";
+import { CmsImage } from "@/components/common/CmsImage";
+import { cmsPublicApi, pickLocalized } from "@/lib/cmsPublicApi";
 import type { CmsStoreProfileDto } from "@/types/cms";
 
 export default function StoresPage() {
@@ -56,20 +57,26 @@ export default function StoresPage() {
                 >
                   <Card className="h-full overflow-hidden transition-transform group-hover:-translate-y-1 group-focus-visible:ring-2 group-focus-visible:ring-[var(--corp-accent,#b77d5b)]">
                     {store.coverUrl ? (
-                      <img
-                        src={store.coverUrl}
-                        alt=""
-                        className="h-44 w-full object-cover"
-                      />
+                      <div className="relative h-44 w-full overflow-hidden">
+                        <CmsImage
+                          src={store.coverUrl}
+                          alt=""
+                          fill
+                          sizes="(max-width: 768px) 100vw, (max-width: 1024px) 50vw, 33vw"
+                          className="object-cover"
+                        />
+                      </div>
                     ) : (
                       <div className="h-44 bg-[var(--corp-pale-copper,#e9dad0)]" />
                     )}
                     <CardContent className="p-6">
                       <div className="flex items-center gap-3">
                         {store.logoUrl ? (
-                          <img
+                          <CmsImage
                             src={store.logoUrl}
                             alt=""
+                            width={48}
+                            height={48}
                             className="h-12 w-12 rounded-lg border border-[var(--corp-border,#e5e3df)] bg-white object-contain"
                           />
                         ) : null}

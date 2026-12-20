@@ -6,11 +6,11 @@ import uuid
 from typing import Any, Dict, List, Optional
 
 import structlog
-from openai import AsyncOpenAI
 from sqlalchemy import delete, func as sa_func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
+from app.core.openai_client import get_openai_client
 from app.models.documents import DocumentChunk
 from app.models.workflows import AiTenantSettings
 from app.services.audit import AuditAction, AuditSeverity, audit_service
@@ -46,13 +46,16 @@ class SearchResult:
         self.metadata = metadata or {}
 
 
+_shared_embedding_service = EmbeddingService()
+
+
 class RetrievalService:
     """Service for document retrieval and RAG with pgvector storage"""
 
     def __init__(self, db: AsyncSession):
         self.db = db
-        self.embedding_service = EmbeddingService()
-        self.client = AsyncOpenAI(api_key=settings.OPENAI_API_KEY) if settings.OPENAI_API_KEY else None
+        self.embedding_service = _shared_embedding_service
+        self.client = get_openai_client()
 
     async def _get_tenant_settings(self, tenant_id: str) -> Optional[AiTenantSettings]:
         try:
@@ -108,9 +111,10 @@ class RetrievalService:
         query_embedding_result = await self.embedding_service.generate_embeddings([request.query])
         query_embedding = query_embedding_result.embeddings[0]
 
+        distance_expr = DocumentChunk.embedding.cosine_distance(query_embedding)
         query_stmt = select(
             DocumentChunk,
-            (1 - DocumentChunk.embedding.cosine_distance(query_embedding)).label("similarity")
+            (1 - distance_expr).label("similarity")
         ).where(
             DocumentChunk.tenant_id == request.tenant_id
         )
@@ -121,8 +125,8 @@ class RetrievalService:
                 DocumentChunk.chunk_metadata["legal_entity_id"].as_string() == request.legal_entity_id
             )
 
-        # Execute query sorted by similarity descending
-        query_stmt = query_stmt.order_by(text("similarity DESC")).limit(request.top_k * 2)
+        # Order directly by cosine_distance ASC so PostgreSQL can use ix_chunks_embedding_hnsw
+        query_stmt = query_stmt.order_by(distance_expr.asc()).limit(request.top_k * 2)
         res = await self.db.execute(query_stmt)
         rows = res.all()
 
@@ -203,6 +207,7 @@ class RetrievalService:
 
     async def hybrid_search(self, request: Any) -> Dict[str, Any]:
         """Hybrid search combining pgvector HNSW similarity and PostgreSQL to_tsvector full-text via RRF"""
+        start_time = time.perf_counter()
         vector_results = await self.search(request)
 
         # Full-text search via PostgreSQL ts_rank_cd(to_tsvector, plainto_tsquery)
@@ -270,7 +275,7 @@ class RetrievalService:
         fused_results.sort(key=lambda x: x["score"], reverse=True)
         fused_results = fused_results[: request.top_k]
 
-        processing_time = vector_results["processing_time_ms"]
+        processing_time = (time.perf_counter() - start_time) * 1000
 
         await audit_service.log_event(
             tenant_id=request.tenant_id,
@@ -435,11 +440,13 @@ class RetrievalService:
             for c in chunks
         ]
 
-    async def delete_document_chunks(self, document_id: str) -> bool:
+    async def delete_document_chunks(self, document_id: str, tenant_id: Optional[str] = None) -> bool:
         """Delete document chunks from PostgreSQL"""
         stmt = delete(DocumentChunk).where(
             DocumentChunk.document_id == uuid.UUID(document_id)
         )
+        if tenant_id is not None:
+            stmt = stmt.where(DocumentChunk.tenant_id == tenant_id)
         res = await self.db.execute(stmt)
         await self.db.commit()
         return res.rowcount > 0

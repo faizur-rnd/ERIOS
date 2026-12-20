@@ -31,7 +31,7 @@ export default function Error({
       <main className="flex-1 flex items-center justify-center py-20">
         <div className="container mx-auto px-4 text-center">
           <div className="max-w-md mx-auto">
-            <div className="mb-8 inline-flex h-20 w-20 items-center justify-center rounded-full bg-red-100 text-red-600">
+            <div className="mb-8 inline-flex h-20 w-20 items-center justify-center rounded-full bg-corp-error-10 text-corp-status-error">
               <svg className="h-10 w-10" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
               </svg>
@@ -53,9 +53,9 @@ export default function Error({
                 Technical Details (for support)
               </summary>
               <pre className="mt-4 p-4 text-xs overflow-auto rounded-lg bg-muted text-muted-foreground text-start">
-                {error.message}
-                {error.digest && `\nDigest: ${error.digest}`}
-                {error.stack && `\nStack: ${error.stack}`}
+                {error.digest ? `Reference ID: ${error.digest}` : "No reference ID available."}
+                {process.env.NODE_ENV !== "production" && error.message ? `\n${error.message}` : ""}
+                {process.env.NODE_ENV !== "production" && error.stack ? `\nStack: ${error.stack}` : ""}
               </pre>
             </details>
             <p className="mt-6 text-sm text-muted-foreground">

@@ -30,8 +30,10 @@ const nextConfig = {
     optimizePackageImports: ["lucide-react", "@radix-ui/react-icons"],
   },
   images: {
-    domains: ["localhost", "avatars.githubusercontent.com", "lh3.googleusercontent.com"],
     remotePatterns: [
+      { protocol: "http", hostname: "localhost" },
+      { protocol: "https", hostname: "avatars.githubusercontent.com" },
+      { protocol: "https", hostname: "lh3.googleusercontent.com" },
       { protocol: "https", hostname: "**.s3.amazonaws.com" },
       { protocol: "https", hostname: "**.cloudfront.net" },
       { protocol: "https", hostname: "images.unsplash.com" },
@@ -61,6 +63,20 @@ const nextConfig = {
       rules.push({ source: "/api/ai/:path*", destination: `${aiBaseUrl}/api/v1/:path*` });
     }
     return rules;
+  },
+  async redirects() {
+    return [
+      {
+        source: "/businesses",
+        destination: "/business",
+        permanent: true,
+      },
+      {
+        source: "/:locale(en|ar)/businesses",
+        destination: "/:locale/business",
+        permanent: true,
+      },
+    ];
   },
   async headers() {
     const securityHeaders = [

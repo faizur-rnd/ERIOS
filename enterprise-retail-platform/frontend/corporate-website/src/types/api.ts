@@ -284,6 +284,17 @@ export interface BillingPlanDto {
   currencyCode: string;
 }
 
+export interface BillingPlanAdminRequest {
+  code: string;
+  name: string;
+  description?: string;
+  planType: "TRIAL" | "STARTER" | "PROFESSIONAL" | "ENTERPRISE" | "CUSTOM" | "SAAS";
+  active: boolean;
+  monthlyPrice: number;
+  annualPrice: number;
+  currencyCode: string;
+}
+
 export interface SubscriptionDto {
   id: string;
   tenantId: string;

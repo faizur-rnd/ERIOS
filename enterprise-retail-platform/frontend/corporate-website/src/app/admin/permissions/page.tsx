@@ -56,7 +56,7 @@ export default function AdminPermissionsPage() {
                     {perm.resource}
                   </td>
                   <td className="px-4 py-3">
-                    <span className="inline-flex items-center px-2 py-0.5 rounded text-xs font-mono bg-gray-100 text-gray-700">
+                    <span className="inline-flex items-center px-2 py-0.5 rounded text-xs font-mono bg-corp-border-70 text-corp-heading">
                       {perm.action}
                     </span>
                   </td>

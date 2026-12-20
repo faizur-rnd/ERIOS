@@ -467,12 +467,62 @@ class AuditService:
             await db.refresh(policy)
             return policy
 
+    async def list_failure_policies(
+        self,
+        tenant_id: Optional[str],
+        include_global: bool = True,
+    ) -> List[AuditFailurePolicy]:
+        """List audit failure policies visible to the caller's tenant."""
+        async with async_session_maker() as db:
+            if tenant_id is None:
+                stmt = select(AuditFailurePolicy).order_by(AuditFailurePolicy.created_at.desc())
+            elif include_global:
+                stmt = select(AuditFailurePolicy).where(
+                    (AuditFailurePolicy.tenant_id == tenant_id)
+                    | (AuditFailurePolicy.tenant_id.is_(None))
+                ).order_by(AuditFailurePolicy.created_at.desc())
+            else:
+                stmt = select(AuditFailurePolicy).where(
+                    AuditFailurePolicy.tenant_id == tenant_id
+                ).order_by(AuditFailurePolicy.created_at.desc())
+            result = await db.execute(stmt)
+            return list(result.scalars().all())
+
+    async def get_queue_stats(self, tenant_id: Optional[str]) -> Dict[str, int]:
+        """Return durable queue counts grouped by processing status."""
+        async with async_session_maker() as db:
+            stmt = select(AuditWriteQueue.status, func.count())
+            if tenant_id is not None:
+                stmt = stmt.where(AuditWriteQueue.tenant_id == tenant_id)
+            stmt = stmt.group_by(AuditWriteQueue.status)
+            result = await db.execute(stmt)
+            counts = {row[0]: int(row[1]) for row in result.all()}
+            return {
+                "processed": counts.get("completed", 0) + counts.get("dead_letter", 0),
+                "succeeded": counts.get("completed", 0),
+                "failed": counts.get("pending", 0) + counts.get("processing", 0),
+                "dead_letter": counts.get("dead_letter", 0),
+            }
+
     async def update_failure_policy(
         self,
         policy_id: str,
+        tenant_id: Optional[str] = None,
+        is_platform_admin: bool = False,
         **updates: Any,
     ) -> Optional[AuditFailurePolicy]:
-        """Update an audit failure policy"""
+        """Update an audit failure policy with tenant ownership verification."""
+        allowed_fields = {
+            "on_audit_failure",
+            "max_retries",
+            "retry_delay_seconds",
+            "retry_backoff_multiplier",
+            "alert_on_failure",
+            "alert_channels",
+            "escalate_after_failures",
+            "is_active",
+            "description",
+        }
         async with async_session_maker() as db:
             result = await db.execute(
                 select(AuditFailurePolicy).where(AuditFailurePolicy.id == uuid.UUID(policy_id))
@@ -481,8 +531,11 @@ class AuditService:
             if not policy:
                 return None
 
+            if not is_platform_admin and policy.tenant_id != tenant_id:
+                raise PermissionError("Not authorized to modify this audit failure policy")
+
             for key, value in updates.items():
-                if hasattr(policy, key):
+                if key in allowed_fields and hasattr(policy, key):
                     setattr(policy, key, value)
 
             policy.updated_at = datetime.utcnow()

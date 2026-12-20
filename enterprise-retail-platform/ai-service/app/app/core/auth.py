@@ -115,12 +115,19 @@ async def decode_and_validate_token(
         unverified_iss = unverified_claims.get("iss", "")
 
         # 1. Native IAM / Dev HS256 token path
+        is_production = str(getattr(settings, "ENVIRONMENT", "development")).lower() == "production"
+        allowed_hs_issuers = {"retail-platform-native"} if is_production else {"retail-platform-native", "retail-platform-dev"}
         if alg.startswith("HS") or unverified_iss in ("retail-platform-native", "retail-platform-dev"):
-            hs_secret = settings.APP_AUTH_NATIVE_JWT_SECRET or settings.SECRET_KEY
-            if not hs_secret:
+            if unverified_iss not in allowed_hs_issuers:
                 raise HTTPException(
                     status_code=status.HTTP_401_UNAUTHORIZED,
-                    detail="Token verification secret is not configured",
+                    detail="Invalid token issuer",
+                )
+            hs_secret = settings.APP_AUTH_NATIVE_JWT_SECRET or settings.SECRET_KEY
+            if not hs_secret or len(hs_secret) < 32:
+                raise HTTPException(
+                    status_code=status.HTTP_401_UNAUTHORIZED,
+                    detail="Token verification secret is not properly configured",
                 )
             payload = jwt.decode(
                 token,
@@ -134,6 +141,11 @@ async def decode_and_validate_token(
                     "verify_iss": False,
                 },
             )
+            if payload.get("iss") not in allowed_hs_issuers:
+                raise HTTPException(
+                    status_code=status.HTTP_401_UNAUTHORIZED,
+                    detail="Invalid token issuer",
+                )
         else:
             # 2. Keycloak RS256 JWKS path
             kid = unverified_header.get("kid")
@@ -224,7 +236,7 @@ async def decode_and_validate_token(
         logger.warning("token_validation_failed", error=str(e))
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail=f"Invalid token: {e!s}",
+            detail="Invalid or expired token",
         )
     except httpx.HTTPError as e:
         logger.error("jwks_fetch_failed", error=str(e))

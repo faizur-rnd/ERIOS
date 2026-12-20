@@ -5,9 +5,9 @@ from typing import Any, Dict, List, Optional
 
 import numpy as np
 import structlog
-from openai import AsyncOpenAI
 
 from app.core.config import settings
+from app.core.openai_client import get_openai_client
 from app.services.audit import AuditAction, AuditSeverity, audit_service
 
 logger = structlog.get_logger()
@@ -26,7 +26,7 @@ class EmbeddingService:
     """Service for generating and managing embeddings"""
 
     def __init__(self):
-        self.client = AsyncOpenAI(api_key=settings.OPENAI_API_KEY) if settings.OPENAI_API_KEY else None
+        self.client = get_openai_client()
         self._model_cache: Dict[str, Dict[str, Any]] = {}
 
     async def generate_embeddings(

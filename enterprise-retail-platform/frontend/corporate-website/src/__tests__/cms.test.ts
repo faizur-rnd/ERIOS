@@ -31,6 +31,44 @@ describe("CMS helpers", () => {
     expect(clean).not.toContain("javascript:");
     expect(clean).toContain("<p>Safe</p>");
   });
+
+  test("sanitizeHtml blocks svg, iframe, object, embed, style tags and inline style attributes", () => {
+    const dirty = [
+      '<svg onload="alert(1)"><circle /></svg>',
+      '<iframe src="https://evil.example"></iframe>',
+      '<object data="x"></object>',
+      '<embed src="x">',
+      '<style>body{display:none}</style>',
+      '<div style="background:url(javascript:alert(1))" class="ok">Text</div>',
+    ].join("");
+    const clean = sanitizeHtml(dirty);
+    expect(clean).not.toContain("<svg");
+    expect(clean).not.toContain("<iframe");
+    expect(clean).not.toContain("<object");
+    expect(clean).not.toContain("<embed");
+    expect(clean).not.toContain("<style");
+    expect(clean).not.toContain("style=");
+    expect(clean).not.toContain("onload");
+    expect(clean).toContain('<div class="ok">Text</div>');
+  });
+
+  test("sanitizeHtml blocks obfuscated javascript, vbscript, data, and protocol-relative URLs", () => {
+    const dirty = [
+      '<a href="&#106;avascript:alert(1)">E1</a>',
+      '<a href="vbscript:msgbox(1)">E2</a>',
+      '<img src="data:text/html,<script>alert(1)</script>" alt="bad" />',
+      '<a href="//evil.example/phish">Proto</a>',
+      '<a href="&#9999999999;https://safe.example">OOB</a>',
+      '<a href="https://example.com" target="_blank">Safe</a>',
+    ].join("");
+    const clean = sanitizeHtml(dirty);
+    expect(clean).not.toContain("href=\"&#106;");
+    expect(clean).not.toContain("vbscript:");
+    expect(clean).not.toContain("data:text/html");
+    expect(clean).not.toContain("//evil.example");
+    expect(clean).toContain('href="https://example.com"');
+    expect(clean).toContain('rel="noopener noreferrer"');
+  });
 });
 
 describe("i18n helpers", () => {

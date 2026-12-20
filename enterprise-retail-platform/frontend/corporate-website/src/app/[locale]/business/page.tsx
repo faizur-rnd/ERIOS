@@ -6,7 +6,7 @@ import { LocaleFooter } from "@/components/layout/LocaleFooter";
 import { SectionWrapper } from "@/components/content/SectionWrapper";
 import { BusinessUniverse } from "@/components/ecosystem/BusinessUniverse";
 
-export const dynamic = "force-dynamic";
+export const revalidate = 60;
 
 export default async function BusinessesPage({
   params,

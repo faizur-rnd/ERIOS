@@ -154,7 +154,7 @@ export default function AdminPagesListPage() {
                       <button
                         type="button"
                         onClick={() => handleDelete(p.id)}
-                        className="rounded p-1 text-red-600 hover:bg-red-50"
+                        className="rounded p-1 text-corp-status-error hover:bg-corp-error-10"
                         title="Delete page"
                       >
                         <Trash2 className="h-4 w-4" />

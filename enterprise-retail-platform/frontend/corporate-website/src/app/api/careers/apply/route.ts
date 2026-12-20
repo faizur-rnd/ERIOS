@@ -10,11 +10,24 @@ const ALLOWED_EXTENSIONS = /\.(pdf|doc|docx)$/i;
 const MAX_FILE_SIZE = 5 * 1024 * 1024;
 const WINDOW_MS = 10 * 60 * 1000;
 const MAX_REQUESTS = 5;
+const MAX_KEYS = 5000;
 
 const rateLimit = new Map<string, { count: number; resetAt: number }>();
 
+function pruneRateLimit(now: number): void {
+  if (rateLimit.size < MAX_KEYS) return;
+  for (const [key, entry] of rateLimit) {
+    if (entry.resetAt < now) rateLimit.delete(key);
+  }
+  if (rateLimit.size >= MAX_KEYS) {
+    const oldestKey = rateLimit.keys().next().value;
+    if (oldestKey) rateLimit.delete(oldestKey);
+  }
+}
+
 function isRateLimited(key: string): boolean {
   const now = Date.now();
+  pruneRateLimit(now);
   const entry = rateLimit.get(key);
   if (!entry || entry.resetAt < now) {
     rateLimit.set(key, { count: 1, resetAt: now + WINDOW_MS });
@@ -30,6 +43,64 @@ function getClientKey(request: NextRequest): string {
     request.headers.get("x-real-ip") ||
     "unknown"
   );
+}
+
+function hasValidMagicBytes(bytes: Uint8Array, ext: string): boolean {
+  if (bytes.length < 4) return false;
+  // PDF: %PDF
+  if (ext === ".pdf") {
+    return (
+      bytes[0] === 0x25 &&
+      bytes[1] === 0x50 &&
+      bytes[2] === 0x44 &&
+      bytes[3] === 0x46
+    );
+  }
+  // DOCX: ZIP header PK\x03\x04
+  if (ext === ".docx") {
+    return (
+      bytes[0] === 0x50 &&
+      bytes[1] === 0x4b &&
+      bytes[2] === 0x03 &&
+      bytes[3] === 0x04
+    );
+  }
+  // DOC: OLE2 compound file header D0 CF 11 E0
+  if (ext === ".doc") {
+    return (
+      bytes[0] === 0xd0 &&
+      bytes[1] === 0xcf &&
+      bytes[2] === 0x11 &&
+      bytes[3] === 0xe0
+    );
+  }
+  return false;
+}
+
+function sanitizeFileName(raw: string): string {
+  return raw.replace(/[^a-zA-Z0-9._-]/g, "_").slice(0, 120) || "cv.pdf";
+}
+
+function isSafeForwardEndpoint(raw: string): boolean {
+  try {
+    const parsed = new URL(raw);
+    if (parsed.protocol !== "https:" && parsed.protocol !== "http:") return false;
+    const host = parsed.hostname.toLowerCase();
+    if (
+      host === "169.254.169.254" ||
+      host === "localhost" ||
+      host === "127.0.0.1" ||
+      host === "::1" ||
+      host.startsWith("10.") ||
+      host.startsWith("192.168.") ||
+      /^172\.(1[6-9]|2\d|3[01])\./.test(host)
+    ) {
+      return process.env.NODE_ENV !== "production";
+    }
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 export async function POST(request: NextRequest) {
@@ -49,12 +120,12 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ message: "Application received." });
     }
 
-    const name = String(formData.get("name") ?? "").trim();
-    const email = String(formData.get("email") ?? "").trim();
-    const phone = String(formData.get("phone") ?? "").trim();
-    const position = String(formData.get("position") ?? "").trim();
-    const coverLetter = String(formData.get("coverLetter") ?? "").trim();
-    const jobId = String(formData.get("jobId") ?? "").trim();
+    const name = String(formData.get("name") ?? "").trim().slice(0, 120);
+    const email = String(formData.get("email") ?? "").trim().slice(0, 255);
+    const phone = String(formData.get("phone") ?? "").trim().slice(0, 40);
+    const position = String(formData.get("position") ?? "").trim().slice(0, 160);
+    const coverLetter = String(formData.get("coverLetter") ?? "").trim().slice(0, 5000);
+    const jobId = String(formData.get("jobId") ?? "").trim().slice(0, 80);
     const consent = String(formData.get("consent") ?? "") === "true";
     const cv = formData.get("cv");
 
@@ -88,24 +159,38 @@ export async function POST(request: NextRequest) {
         { status: 400 },
       );
     }
-    if (
-      !ALLOWED_TYPES.has(cv.type) &&
-      !ALLOWED_EXTENSIONS.test(cv.name)
-    ) {
+    const extMatch = cv.name.match(ALLOWED_EXTENSIONS);
+    if (!extMatch || !ALLOWED_TYPES.has(cv.type)) {
       return NextResponse.json(
-        { error: "Please upload a PDF, DOC, or DOCX file." },
+        { error: "Please upload a valid PDF, DOC, or DOCX file." },
         { status: 400 },
       );
     }
-    if (cv.size > MAX_FILE_SIZE) {
+    if (cv.size === 0 || cv.size > MAX_FILE_SIZE) {
       return NextResponse.json(
-        { error: "The CV must be 5 MB or smaller." },
+        { error: "The CV must be non-empty and 5 MB or smaller." },
         { status: 400 },
       );
     }
 
+    const headerBytes = new Uint8Array(await cv.slice(0, 8).arrayBuffer());
+    const ext = extMatch[0].toLowerCase();
+    if (!hasValidMagicBytes(headerBytes, ext)) {
+      return NextResponse.json(
+        { error: "The uploaded file content does not match a valid PDF, DOC, or DOCX document." },
+        { status: 400 },
+      );
+    }
+
+    const safeFileName = sanitizeFileName(cv.name);
     const endpoint = process.env.CAREERS_APPLICATION_ENDPOINT;
     if (endpoint) {
+      if (!isSafeForwardEndpoint(endpoint)) {
+        return NextResponse.json(
+          { error: "Careers application forwarding endpoint is misconfigured." },
+          { status: 503 },
+        );
+      }
       const forward = new FormData();
       forward.append("name", name);
       forward.append("email", email);
@@ -114,11 +199,12 @@ export async function POST(request: NextRequest) {
       forward.append("coverLetter", coverLetter);
       forward.append("jobId", jobId);
       forward.append("consent", String(consent));
-      forward.append("cv", cv, cv.name);
+      forward.append("cv", cv, safeFileName);
 
       const response = await fetch(endpoint, {
         method: "POST",
         body: forward,
+        signal: AbortSignal.timeout(10000),
       });
 
       if (!response.ok) {
@@ -136,10 +222,12 @@ export async function POST(request: NextRequest) {
       });
     }
 
-    const backendUrl =
+    const backendUrl = (
+      process.env.INTERNAL_API_URL ||
       process.env.API_URL ||
       process.env.NEXT_PUBLIC_API_URL ||
-      "http://localhost:8080";
+      "http://localhost:8080"
+    ).replace(/\/api\/?$/, "");
 
     if (jobId) {
       const cmsResponse = await fetch(
@@ -147,12 +235,13 @@ export async function POST(request: NextRequest) {
         {
           method: "POST",
           headers: { "Content-Type": "application/json" },
+          signal: AbortSignal.timeout(8000),
           body: JSON.stringify({
             applicantName: name,
             applicantEmail: email,
             phone: phone || undefined,
             coverLetter: coverLetter || undefined,
-            cvFileName: cv.name,
+            cvFileName: safeFileName,
             consentGiven: consent,
           }),
         },
@@ -170,16 +259,17 @@ export async function POST(request: NextRequest) {
     const inquiryResponse = await fetch(`${backendUrl}/api/public/inquiries`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
+      signal: AbortSignal.timeout(8000),
       body: JSON.stringify({
         firstName,
         lastName,
         email,
         phone,
-        subject: `Career Application: ${position}`,
+        subject: `Career Application: ${position}`.slice(0, 200),
         message: [
           `Position: ${position}`,
           jobId ? `Job Reference: ${jobId}` : null,
-          `CV Attached: ${cv.name} (${cv.size} bytes)`,
+          `CV Attached: ${safeFileName} (${cv.size} bytes)`,
           coverLetter ? `\nCover Letter:\n${coverLetter}` : null,
         ]
           .filter(Boolean)

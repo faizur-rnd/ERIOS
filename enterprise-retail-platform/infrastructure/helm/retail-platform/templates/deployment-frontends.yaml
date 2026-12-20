@@ -17,6 +17,8 @@ spec:
     spec:
       securityContext:
         runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
       containers:
         - name: corporate-website
           image: "{{ .Values.corporateWebsite.image.repository }}:{{ .Values.corporateWebsite.image.tag }}"
@@ -26,6 +28,12 @@ spec:
           env:
             - name: INTERNAL_API_URL
               value: "http://{{ include "retail-platform.fullname" . }}-backend:{{ .Values.backend.port }}"
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            {{- toYaml .Values.corporateWebsite.resources | nindent 12 }}
           readinessProbe:
             httpGet:
               path: /api/ready
@@ -54,6 +62,8 @@ spec:
     spec:
       securityContext:
         runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
       containers:
         - name: shopmart
           image: "{{ .Values.shopmart.image.repository }}:{{ .Values.shopmart.image.tag }}"
@@ -63,6 +73,12 @@ spec:
           env:
             - name: INTERNAL_API_URL
               value: "http://{{ include "retail-platform.fullname" . }}-backend:{{ .Values.backend.port }}"
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            {{- toYaml .Values.shopmart.resources | nindent 12 }}
           readinessProbe:
             httpGet:
               path: /api/ready

@@ -6,6 +6,7 @@ import com.retail.platform.auth.NativeAuthService;
 import com.retail.platform.auth.RateLimitService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Primary;
@@ -64,6 +65,12 @@ public class SecurityConfig {
     @Value("${app.auth.keycloak.enabled:false}")
     private boolean keycloakEnabled;
 
+    @Value("${springdoc.swagger-ui.enabled:false}")
+    private boolean swaggerUiEnabled;
+
+    @Value("${springdoc.api-docs.enabled:false}")
+    private boolean apiDocsEnabled;
+
     @Bean
     public SecurityFilterChain filterChain(HttpSecurity http) throws Exception {
         http
@@ -96,8 +103,12 @@ public class SecurityConfig {
                 .requestMatchers("/api/billing/webhooks/**").permitAll()
                 .requestMatchers("/actuator/health", "/actuator/health/**", "/actuator/info", "/actuator/prometheus", "/error").permitAll()
 
-                // Swagger/OpenAPI
-                .requestMatchers("/v3/api-docs/**", "/swagger-ui/**", "/swagger-ui.html").permitAll()
+                // Swagger/OpenAPI (public only when explicitly enabled, e.g. local profile)
+                .requestMatchers("/v3/api-docs/**", "/swagger-ui/**", "/swagger-ui.html")
+                    .access((authentication, context) ->
+                        new org.springframework.security.authorization.AuthorizationDecision(
+                            swaggerUiEnabled || apiDocsEnabled
+                        ))
 
                 // Authenticated endpoints
                 .requestMatchers("/api/auth/**").authenticated()
@@ -179,5 +190,12 @@ public class SecurityConfig {
     @Bean
     public RateLimitFilter rateLimitFilter() {
         return new RateLimitFilter(rateLimitService);
+    }
+
+    @Bean
+    public FilterRegistrationBean<RateLimitFilter> rateLimitFilterRegistration(RateLimitFilter filter) {
+        FilterRegistrationBean<RateLimitFilter> registration = new FilterRegistrationBean<>(filter);
+        registration.setEnabled(false);
+        return registration;
     }
 }

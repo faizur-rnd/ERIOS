@@ -3,7 +3,7 @@
 import React, { useMemo, useState } from "react";
 import { MapPin, Building2, Phone, Mail } from "lucide-react";
 import { getDictionary, type Locale } from "@/lib/i18n";
-import { pickLocalized } from "@/lib/cmsApi";
+import { pickLocalized } from "@/lib/cmsPublicApi";
 import type { BusinessLocationDto } from "@/types/cms";
 import { GlassCard } from "@/components/common/GlassPanel";
 import { EmptyState } from "@/components/common/EmptyState";

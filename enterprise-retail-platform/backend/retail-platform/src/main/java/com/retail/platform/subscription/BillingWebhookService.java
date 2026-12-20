@@ -75,30 +75,37 @@ public class BillingWebhookService {
             throw new IllegalArgumentException("Webhook payload must include non-blank id and type");
         }
 
-        if (webhookEventRepository.existsByProviderAndProviderEventId(normalizedProvider, eventId)) {
-            log.info("Duplicate billing webhook {} from provider {} ignored", eventId, normalizedProvider);
-            return new WebhookProcessingResult(true, "IGNORED_DUPLICATE", eventId, eventType, null);
-        }
-
         UUID tenantId = resolveTenantId(root);
         String prevTenantId = TenantContext.getCurrentTenantId();
         boolean prevBootstrap = TenantContext.isBootstrapMode();
 
         try {
-            if (tenantId != null) {
-                TenantContext.setCurrentTenantId(tenantId.toString());
-            } else {
-                TenantContext.setBootstrapMode(true);
+            // Check duplicate event idempotency under bootstrap mode so FORCE RLS on billing_webhook_events
+            // does not hide previously processed events belonging to other tenants.
+            TenantContext.setBootstrapMode(true);
+            if (webhookEventRepository.existsByProviderAndProviderEventId(normalizedProvider, eventId)) {
+                log.info("Duplicate billing webhook {} from provider {} ignored", eventId, normalizedProvider);
+                return new WebhookProcessingResult(true, "IGNORED_DUPLICATE", eventId, eventType, null);
             }
 
-            Subscription resolvedSub = resolveSubscription(root, tenantId);
-            if (resolvedSub != null && tenantId == null) {
-                tenantId = resolvedSub.getTenantId();
+            if (tenantId != null) {
                 TenantContext.setBootstrapMode(false);
                 TenantContext.setCurrentTenantId(tenantId.toString());
             }
 
-            BillingWebhookEvent.WebhookStatus status = dispatchEvent(eventType, root, resolvedSub);
+            Subscription resolvedSub = resolveSubscription(root, tenantId);
+            if (resolvedSub != null) {
+                if (tenantId != null && !tenantId.equals(resolvedSub.getTenantId())) {
+                    throw new SecurityException("Webhook payload tenant does not match subscription tenant");
+                }
+                if (tenantId == null) {
+                    tenantId = resolvedSub.getTenantId();
+                    TenantContext.setBootstrapMode(false);
+                    TenantContext.setCurrentTenantId(tenantId.toString());
+                }
+            }
+
+            BillingWebhookEvent.WebhookStatus status = dispatchEvent(eventType, root, resolvedSub, tenantId);
 
             BillingWebhookEvent record = BillingWebhookEvent.builder()
                     .provider(normalizedProvider)
@@ -109,7 +116,12 @@ public class BillingWebhookService {
                     .status(status)
                     .processedAt(Instant.now())
                     .build();
-            webhookEventRepository.save(record);
+            try {
+                webhookEventRepository.save(record);
+            } catch (org.springframework.dao.DataIntegrityViolationException dup) {
+                log.info("Concurrent duplicate billing webhook {} from provider {} ignored", eventId, normalizedProvider);
+                return new WebhookProcessingResult(true, "IGNORED_DUPLICATE", eventId, eventType, tenantId);
+            }
 
             auditService.logSecurityEvent(
                     "BILLING_WEBHOOK_" + status.name(),
@@ -140,23 +152,34 @@ public class BillingWebhookService {
 
         if (stripeSignatureHeader != null && !stripeSignatureHeader.isBlank()) {
             String timestamp = null;
-            String expectedSig = null;
+            java.util.List<String> signatures = new java.util.ArrayList<>();
             for (String part : stripeSignatureHeader.split(",")) {
                 String[] kv = part.trim().split("=", 2);
                 if (kv.length == 2) {
-                    if ("t".equals(kv[0])) {
+                    if ("t".equals(kv[0].trim())) {
                         timestamp = kv[1].trim();
-                    } else if ("v1".equals(kv[0])) {
-                        expectedSig = kv[1].trim();
+                    } else if ("v1".equals(kv[0].trim())) {
+                        signatures.add(kv[1].trim());
                     }
                 }
             }
-            if (timestamp == null || expectedSig == null) {
+            if (timestamp == null || signatures.isEmpty()) {
                 throw new SecurityException("Invalid Stripe-Signature header format");
+            }
+            long tsSeconds;
+            try {
+                tsSeconds = Long.parseLong(timestamp);
+            } catch (NumberFormatException e) {
+                throw new SecurityException("Invalid Stripe-Signature timestamp");
+            }
+            long ageSeconds = Math.abs(Instant.now().getEpochSecond() - tsSeconds);
+            if (ageSeconds > 300) {
+                throw new SecurityException("Webhook signature timestamp outside tolerance window");
             }
             String signedContent = timestamp + "." + rawPayload;
             String computed = computeHmacSha256Hex(webhookSecret, signedContent);
-            if (!constantTimeEquals(computed, expectedSig)) {
+            boolean matched = signatures.stream().anyMatch(sig -> constantTimeEquals(computed, sig));
+            if (!matched) {
                 throw new SecurityException("Webhook signature mismatch");
             }
             return;
@@ -179,18 +202,22 @@ public class BillingWebhookService {
     private BillingWebhookEvent.WebhookStatus dispatchEvent(
             String eventType,
             JsonNode root,
-            Subscription resolvedSub) {
+            Subscription resolvedSub,
+            UUID resolvedTenantId) {
         JsonNode dataObject = root.path("data").path("object");
-        UUID invoiceId = parseUuid(textOrNull(dataObject, "invoiceId"));
+        UUID invoiceId = resolveInvoiceId(dataObject);
+        UUID expectedTenantId = resolvedSub != null ? resolvedSub.getTenantId() : resolvedTenantId;
 
         switch (eventType) {
             case "invoice.paid", "payment_intent.succeeded" -> {
-                if (invoiceId != null) {
-                    invoiceRepository.findById(invoiceId).ifPresent(inv -> {
-                        inv.setStatus(Invoice.InvoiceStatus.PAID);
-                        inv.setPaidAt(Instant.now());
-                        invoiceRepository.save(inv);
-                    });
+                if (invoiceId != null && expectedTenantId != null) {
+                    invoiceRepository.findById(invoiceId)
+                            .filter(inv -> expectedTenantId.equals(inv.getTenantId()))
+                            .ifPresent(inv -> {
+                                inv.setStatus(Invoice.InvoiceStatus.PAID);
+                                inv.setPaidAt(Instant.now());
+                                invoiceRepository.save(inv);
+                            });
                 }
                 if (resolvedSub != null) {
                     resolvedSub.setStatus(Subscription.SubscriptionStatus.ACTIVE);
@@ -202,8 +229,10 @@ public class BillingWebhookService {
                 return BillingWebhookEvent.WebhookStatus.PROCESSED;
             }
             case "invoice.payment_failed" -> {
-                if (invoiceId != null) {
-                    billingService.handleFailedPayment(invoiceId);
+                if (invoiceId != null && expectedTenantId != null) {
+                    invoiceRepository.findById(invoiceId)
+                            .filter(inv -> expectedTenantId.equals(inv.getTenantId()))
+                            .ifPresent(inv -> billingService.handleFailedPayment(inv.getId()));
                 } else if (resolvedSub != null) {
                     billingService.markSubscriptionPastDue(resolvedSub, "Webhook invoice.payment_failed");
                 }
@@ -224,18 +253,50 @@ public class BillingWebhookService {
         }
     }
 
+    private UUID resolveInvoiceId(JsonNode dataObject) {
+        UUID direct = parseUuid(textOrNull(dataObject, "invoiceId"));
+        if (direct != null) {
+            return direct;
+        }
+        UUID directSnake = parseUuid(textOrNull(dataObject, "invoice_id"));
+        if (directSnake != null) {
+            return directSnake;
+        }
+        JsonNode metadata = dataObject.path("metadata");
+        UUID metaCamel = parseUuid(textOrNull(metadata, "invoiceId"));
+        if (metaCamel != null) {
+            return metaCamel;
+        }
+        return parseUuid(textOrNull(metadata, "invoice_id"));
+    }
+
     private UUID resolveTenantId(JsonNode root) {
         JsonNode dataObject = root.path("data").path("object");
         UUID direct = parseUuid(textOrNull(dataObject, "tenantId"));
         if (direct != null) {
             return direct;
         }
-        return parseUuid(textOrNull(dataObject.path("metadata"), "tenantId"));
+        UUID directSnake = parseUuid(textOrNull(dataObject, "tenant_id"));
+        if (directSnake != null) {
+            return directSnake;
+        }
+        JsonNode metadata = dataObject.path("metadata");
+        UUID metaCamel = parseUuid(textOrNull(metadata, "tenantId"));
+        if (metaCamel != null) {
+            return metaCamel;
+        }
+        return parseUuid(textOrNull(metadata, "tenant_id"));
     }
 
     private Subscription resolveSubscription(JsonNode root, UUID tenantId) {
         JsonNode dataObject = root.path("data").path("object");
         UUID localSubId = parseUuid(textOrNull(dataObject, "subscriptionId"));
+        if (localSubId == null) {
+            localSubId = parseUuid(textOrNull(dataObject, "subscription_id"));
+        }
+        if (localSubId == null) {
+            localSubId = parseUuid(textOrNull(dataObject.path("metadata"), "subscription_id"));
+        }
         if (localSubId != null) {
             Optional<Subscription> byId = subscriptionRepository.findById(localSubId);
             if (byId.isPresent()) {

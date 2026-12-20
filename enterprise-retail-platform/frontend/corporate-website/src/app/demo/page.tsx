@@ -853,7 +853,7 @@ export default function DemoPage() {
 
                 {submitStatus === "error" && (
                   <div
-                    className="rounded-lg bg-corp-status-error/10 p-4 text-red-700 text-sm"
+                    className="rounded-lg bg-corp-error-10 border border-corp-error-30 p-4 text-corp-status-error text-sm"
                     role="alert"
                   >
                     Failed to submit request. Please try again or email us

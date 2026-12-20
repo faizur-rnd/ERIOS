@@ -21,7 +21,7 @@ export default function StoreOperationsPage() {
                 <span>/</span>
                 <span className="text-foreground">Store Operations</span>
               </nav>
-              <span className="inline-block rounded-full bg-yellow-100 text-yellow-800 px-4 py-1.5 text-sm font-medium mb-6">
+              <span className="inline-block rounded-full bg-corp-warning-10 text-corp-status-warning px-4 py-1.5 text-sm font-medium mb-6">
                 Beta
               </span>
               <h1 className="text-4xl md:text-6xl font-bold tracking-tight text-foreground">

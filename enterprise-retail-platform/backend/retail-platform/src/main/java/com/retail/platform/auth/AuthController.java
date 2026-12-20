@@ -152,8 +152,8 @@ public class AuthController {
         } catch (Exception e) {
             log.debug("Permissions resolution skipped during login: {}", e.getMessage());
         } finally {
-            // Keep store context for the session - don't clear it
-            // TenantContext.clear(); // Commented out - store context should persist
+            StoreContextService.clearRequestContext();
+            TenantContext.clear();
         }
 
         // Initialize StoreContextService with the selected store for this session
@@ -220,6 +220,9 @@ public class AuthController {
             storeContextService.getCurrentContext();
         } catch (Exception e) {
             log.debug("Context initialization skipped during {} login: {}", authSource, e.getMessage());
+        } finally {
+            StoreContextService.clearRequestContext();
+            TenantContext.clear();
         }
 
         LoginResponse response = LoginResponse.builder()
@@ -344,7 +347,8 @@ public class AuthController {
             } catch (Exception e) {
                 log.debug("Permissions resolution skipped during refresh: {}", e.getMessage());
             } finally {
-                // Don't clear - store context should persist across token refreshes
+                StoreContextService.clearRequestContext();
+                TenantContext.clear();
             }
         }
 

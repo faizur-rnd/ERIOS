@@ -41,6 +41,13 @@ corporateWebsite:
     tag: latest
     pullPolicy: IfNotPresent
   port: 3000
+  resources:
+    requests:
+      cpu: 200m
+      memory: 256Mi
+    limits:
+      cpu: "1"
+      memory: 1Gi
 
 shopmart:
   replicaCount: 2
@@ -49,6 +56,13 @@ shopmart:
     tag: latest
     pullPolicy: IfNotPresent
   port: 3002
+  resources:
+    requests:
+      cpu: 200m
+      memory: 256Mi
+    limits:
+      cpu: "1"
+      memory: 1Gi
 
 ingress:
   enabled: true

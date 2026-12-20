@@ -46,11 +46,17 @@ public class StoreContextController {
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
         }
 
-        UUID userId = UUID.fromString(userIdStr);
+        UUID tenantId = TenantContext.getCurrentTenantIdAsUuid();
+        if (tenantId == null) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
+        }
 
-        // This is a placeholder. In a real system, we'd query assignments.
-        // For now, return stores for the tenant.
-        List<Store> stores = storeRepository.findAll();
+        List<UUID> accessibleStoreIds = authorizationService.getAccessibleStoreIds();
+        List<Store> stores = accessibleStoreIds.isEmpty()
+                ? Collections.emptyList()
+                : storeRepository.findAllById(accessibleStoreIds).stream()
+                        .filter(store -> store.getTenant() != null && Objects.equals(store.getTenant().getId(), tenantId))
+                        .collect(Collectors.toList());
 
         List<StoreDto> dtos = stores.stream()
                 .map(store -> StoreDto.builder()
@@ -73,16 +79,25 @@ public class StoreContextController {
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
         }
 
-        UUID userId = UUID.fromString(userIdStr);
-        UUID storeId = request.getStoreId();
+        UUID tenantId = TenantContext.getCurrentTenantIdAsUuid();
+        UUID storeId = request != null ? request.getStoreId() : null;
+        if (tenantId == null) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
+        }
+        if (storeId == null) {
+            return ResponseEntity.status(HttpStatus.BAD_REQUEST)
+                    .body(ApiResponse.error("BAD_REQUEST", "storeId is required"));
+        }
 
-        // Validate access
-        // Note: canAccessStore is a method in AuthorizationService
-        // if (!authorizationService.canAccessStore(userId, storeId)) {
-        //    return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
-        // }
+        // Enforce store-level authorization and tenant ownership before updating context
+        if (!authorizationService.canAccessStore(storeId)) {
+            log.warn("Unauthorized store context selection attempt by user {} for store {}", userIdStr, storeId);
+            return ResponseEntity.status(HttpStatus.FORBIDDEN)
+                    .body(ApiResponse.error("FORBIDDEN", "Access denied to the requested store"));
+        }
 
         Store store = storeRepository.findById(storeId)
+                .filter(s -> s.getTenant() != null && Objects.equals(s.getTenant().getId(), tenantId))
                 .orElseThrow(() -> new IllegalArgumentException("Store not found"));
 
         TenantContext.setCurrentStoreId(storeId.toString());
@@ -116,7 +131,14 @@ public class StoreContextController {
             return ResponseEntity.ok(ApiResponse.success(null));
         }
 
-        Store store = storeRepository.findById(storeId).orElse(null);
+        UUID tenantId = TenantContext.getCurrentTenantIdAsUuid();
+        if (tenantId == null || !authorizationService.canAccessStore(storeId)) {
+            return ResponseEntity.ok(ApiResponse.success(null));
+        }
+
+        Store store = storeRepository.findById(storeId)
+                .filter(s -> s.getTenant() != null && Objects.equals(s.getTenant().getId(), tenantId))
+                .orElse(null);
         if (store == null) {
             return ResponseEntity.ok(ApiResponse.success(null));
         }

@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useTheme } from "next-themes";
 import { Menu, Moon, Search, Sun, X } from "lucide-react";
 import { getDictionary, localePath, type Locale } from "@/lib/i18n";
-import { cmsPublicApi } from "@/lib/cmsApi";
+import { cmsPublicApi } from "@/lib/cmsPublicApi";
 import { LanguageSwitcher } from "@/components/layout/LanguageSwitcher";
 
 interface LocaleHeaderProps {

@@ -107,7 +107,7 @@ export default function RootLayout({
               name: "Retail Corp",
               url: siteUrl,
               logo: `${siteUrl}/images/logo.svg`,
-            }),
+            }).replace(/</g, "\\u003c"),
           }}
         />
         <script
@@ -126,7 +126,7 @@ export default function RootLayout({
                 },
                 "query-input": "required name=search_term_string",
               },
-            }),
+            }).replace(/</g, "\\u003c"),
           }}
         />
       </head>

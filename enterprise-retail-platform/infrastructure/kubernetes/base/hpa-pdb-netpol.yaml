@@ -60,6 +60,68 @@ spec:
     matchLabels:
       app: erios-ai-service
 ---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: erios-corporate-website-hpa
+  namespace: erios
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: erios-corporate-website
+  minReplicas: 2
+  maxReplicas: 10
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: 70
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: erios-corporate-website-pdb
+  namespace: erios
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app: erios-corporate-website
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: erios-shopmart-hpa
+  namespace: erios
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: erios-shopmart
+  minReplicas: 2
+  maxReplicas: 10
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: 70
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: erios-shopmart-pdb
+  namespace: erios
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app: erios-shopmart
+---
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:

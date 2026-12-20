@@ -154,9 +154,25 @@ export const usePermissionStore = create<PermissionState>((set, get) => ({
 
   loadFromToken: (token) => {
     try {
-      const payload = JSON.parse(atob(token.split(".")[1]));
-      const realmRoles: string[] = payload.realm_access?.roles || [];
-      set({ permissions: [], roles: realmRoles, isLoaded: true });
+      const parts = token.split(".");
+      if (parts.length < 2) {
+        set({ permissions: [], roles: [], isLoaded: true });
+        return;
+      }
+      const b64 = parts[1].replace(/-/g, "+").replace(/_/g, "/");
+      const padded = b64.padEnd(Math.ceil(b64.length / 4) * 4, "=");
+      const payload = JSON.parse(atob(padded));
+      const realmRoles: string[] = Array.isArray(payload.realm_access?.roles)
+        ? payload.realm_access.roles
+        : [];
+      const directRoles: string[] = Array.isArray(payload.roles) ? payload.roles : [];
+      const roles = Array.from(new Set([...realmRoles, ...directRoles])).map((r) =>
+        String(r).replace(/^ROLE_/, "")
+      );
+      const permissions: Permission[] = Array.isArray(payload.permissions)
+        ? payload.permissions
+        : [];
+      set({ permissions, roles, isLoaded: true });
     } catch {
       set({ permissions: [], roles: [], isLoaded: true });
     }

@@ -15,6 +15,9 @@ async def init_redis() -> None:
         settings.REDIS_URL,
         max_connections=settings.REDIS_MAX_CONNECTIONS,
         decode_responses=True,
+        health_check_interval=30,
+        socket_connect_timeout=5,
+        socket_timeout=5,
     )
     # Test connection
     await redis_client.ping()

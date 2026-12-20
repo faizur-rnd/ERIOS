@@ -4,7 +4,7 @@ import React, { useState } from "react";
 import Link from "next/link";
 import { Building2, ArrowRight, Globe2, LayoutGrid, Network, Send } from "lucide-react";
 import { getDictionary, localePath, type Locale } from "@/lib/i18n";
-import { pickLocalized } from "@/lib/cmsApi";
+import { pickLocalized } from "@/lib/cmsPublicApi";
 import type { BusinessDivisionDto } from "@/types/cms";
 import { GlassCard, GlassPanel } from "@/components/common/GlassPanel";
 import { EmptyState } from "@/components/common/EmptyState";

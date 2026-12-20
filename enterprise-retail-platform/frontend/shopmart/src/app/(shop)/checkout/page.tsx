@@ -69,6 +69,10 @@ export default function CheckoutPage() {
       setErrorMsg("Please complete name, email, shipping address, and city before placing your order.");
       return;
     }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
+      setErrorMsg("Please enter a valid email address.");
+      return;
+    }
 
     setSubmitting(true);
     try {
@@ -121,7 +125,7 @@ export default function CheckoutPage() {
       {errorMsg ? (
         <div
           role="alert"
-          className="rounded-md border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-800"
+          className="rounded-md border border-shop-default border-l-4 border-l-[var(--shop-brand-berry,#b91c1c)] bg-shop-surface px-4 py-3 text-sm text-shop-heading"
         >
           {errorMsg}
         </div>
@@ -178,6 +182,25 @@ export default function CheckoutPage() {
           </select>
         </label>
       </div>
+      <div className="rounded-md border border-shop-default bg-shop-surface p-4 space-y-2">
+        <h2 className="text-sm font-semibold text-shop-heading">Order Summary</h2>
+        <ul className="space-y-1 text-sm text-shop-body">
+          {lines.map((l) => (
+            <li key={l.product.id} className="flex justify-between gap-2">
+              <span className="truncate">
+                {l.product.name} × {l.quantity}
+              </span>
+              <span className="shrink-0 font-medium">
+                {formatPrice(l.product.price * l.quantity, currency)}
+              </span>
+            </li>
+          ))}
+        </ul>
+        <div className="flex justify-between border-t border-shop-default pt-2 text-sm font-semibold text-shop-heading">
+          <span>Total</span>
+          <span>{formatPrice(total, currency)}</span>
+        </div>
+      </div>
       <button
         type="button"
         disabled={submitting}
@@ -186,9 +209,6 @@ export default function CheckoutPage() {
       >
         {submitting ? "Submitting order..." : "Place order"}
       </button>
-      <p className="text-sm text-shop-muted">
-        Total: {formatPrice(total, currency)}
-      </p>
     </div>
   );
 }

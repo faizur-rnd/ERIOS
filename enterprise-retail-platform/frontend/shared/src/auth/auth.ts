@@ -64,7 +64,7 @@ export const useAuthStore = create<AuthState>()(
             accessToken: string;
             refreshToken: string;
             user: User;
-          }>("/auth/login", { email, password });
+          }>("/auth/login", { username: email, password });
 
           apiClient.setAuthToken(response.accessToken);
           set({
@@ -136,8 +136,6 @@ export const useAuthStore = create<AuthState>()(
       partialize: (state) => ({
         user: state.user,
         tenant: state.tenant,
-        accessToken: state.accessToken,
-        refreshToken: state.refreshToken,
         isAuthenticated: state.isAuthenticated,
       }),
     }

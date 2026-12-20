@@ -42,13 +42,13 @@ export function LiveContentRefresh({
   if (!isDraftMode) return null;
 
   return (
-    <div className="sticky top-0 z-50 flex items-center justify-between bg-amber-500 px-4 py-2 text-xs font-semibold text-slate-950 shadow-sm">
+    <div className="sticky top-0 z-50 flex items-center justify-between bg-corp-status-warning px-4 py-2 text-xs font-semibold text-corp-heading shadow-sm">
       <span>
         CMS Draft Preview Mode Active — Viewing unpublished or scheduled content.
       </span>
       <a
         href={`/api/disable-draft?redirect=${encodeURIComponent(currentPath)}`}
-        className="rounded bg-slate-950 px-2.5 py-1 text-white hover:bg-slate-800"
+        className="rounded bg-corp-deep-slate px-2.5 py-1 text-white hover:opacity-90"
       >
         Exit Preview
       </a>

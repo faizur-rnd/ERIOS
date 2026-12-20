@@ -76,7 +76,11 @@ jobs:
         run: npm run lint
       - name: Type check
         run: npm run type-check
+      - name: Unit tests
+        run: npm test -- --watchAll=false
       - name: Build
+        env:
+          NODE_ENV: production
         run: npm run build
 
   shopmart:
@@ -101,6 +105,8 @@ jobs:
       - name: Type check
         run: npm run type-check
       - name: Build
+        env:
+          NODE_ENV: production
         run: npm run build
 
   ai-service:
@@ -132,6 +138,8 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
+      - name: Ensure PyYAML is available
+        run: python3 -m pip install --quiet pyyaml
       - name: Validate YAML & JSON manifests
         run: |
           python3 -c "

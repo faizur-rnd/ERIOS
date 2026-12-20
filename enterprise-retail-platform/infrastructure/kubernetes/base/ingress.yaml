@@ -18,6 +18,56 @@ spec:
     - host: erios.example.com
       http:
         paths:
+          # Next.js App Router API endpoints (must precede the /api backend catch-all)
+          - path: /api/health
+            pathType: Exact
+            backend:
+              service:
+                name: erios-corporate-website
+                port:
+                  number: 3000
+          - path: /api/ready
+            pathType: Exact
+            backend:
+              service:
+                name: erios-corporate-website
+                port:
+                  number: 3000
+          - path: /api/contact
+            pathType: Exact
+            backend:
+              service:
+                name: erios-corporate-website
+                port:
+                  number: 3000
+          - path: /api/demo
+            pathType: Exact
+            backend:
+              service:
+                name: erios-corporate-website
+                port:
+                  number: 3000
+          - path: /api/careers/apply
+            pathType: Exact
+            backend:
+              service:
+                name: erios-corporate-website
+                port:
+                  number: 3000
+          - path: /api/draft
+            pathType: Exact
+            backend:
+              service:
+                name: erios-corporate-website
+                port:
+                  number: 3000
+          - path: /api/disable-draft
+            pathType: Exact
+            backend:
+              service:
+                name: erios-corporate-website
+                port:
+                  number: 3000
           - path: /api
             pathType: Prefix
             backend:
@@ -35,6 +85,21 @@ spec:
     - host: shop.erios.example.com
       http:
         paths:
+          # Next.js ShopMart health/readiness endpoints (must precede the /api backend catch-all)
+          - path: /api/health
+            pathType: Exact
+            backend:
+              service:
+                name: erios-shopmart
+                port:
+                  number: 3002
+          - path: /api/ready
+            pathType: Exact
+            backend:
+              service:
+                name: erios-shopmart
+                port:
+                  number: 3002
           - path: /api
             pathType: Prefix
             backend:

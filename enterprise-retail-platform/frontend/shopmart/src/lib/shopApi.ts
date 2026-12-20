@@ -71,6 +71,7 @@ export const shopApi = {
     try {
       const res = await fetch(`${apiOrigin}/api/public/stores?size=50`, {
         cache: "no-store",
+        signal: AbortSignal.timeout(8000),
       });
       if (!res.ok) return [];
       const json = (await res.json()) as {
@@ -105,6 +106,7 @@ export const shopApi = {
 
       const res = await fetch(`${apiOrigin}/api/public/storefront/products?${qs.toString()}`, {
         cache: "no-store",
+        signal: AbortSignal.timeout(8000),
       });
       if (!res.ok) {
         return { products: PRODUCTS, live: false };
@@ -125,7 +127,7 @@ export const shopApi = {
       const qs = storeId ? `?storeId=${encodeURIComponent(storeId)}` : "";
       const res = await fetch(
         `${apiOrigin}/api/public/storefront/products/${encodeURIComponent(id)}${qs}`,
-        { cache: "no-store" },
+        { cache: "no-store", signal: AbortSignal.timeout(8000) },
       );
       if (res.ok) {
         const json = (await res.json()) as { data?: BackendProductDto };
@@ -145,6 +147,7 @@ export const shopApi = {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload),
+      signal: AbortSignal.timeout(12000),
     });
     const json = (await res.json().catch(() => ({}))) as {
       success?: boolean;

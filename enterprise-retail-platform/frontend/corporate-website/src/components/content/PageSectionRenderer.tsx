@@ -10,12 +10,18 @@ import type {
   NewsArticleDto,
   PageSectionDto,
 } from "@/types/cms";
-import { pickLocalized } from "@/lib/cmsApi";
+import dynamic from "next/dynamic";
+import { pickLocalized } from "@/lib/cmsPublicApi";
 import { RichTextRenderer } from "@/components/content/RichTextRenderer";
 import { EmptyState } from "@/components/common/EmptyState";
 import { Reveal } from "@/components/common/Reveal";
-import { HeroSlider, type HeroSlide } from "@/components/hero/HeroSlider";
+import { CmsImage } from "@/components/common/CmsImage";
+import type { HeroSlide } from "@/components/hero/HeroSlider";
 import { ArrowRight, Building2, FileText, Globe, Mail, MapPin, Phone, Sparkles } from "lucide-react";
+
+const HeroSlider = dynamic(() =>
+  import("@/components/hero/HeroSlider").then((mod) => mod.HeroSlider),
+);
 
 export interface PageSectionContext {
   locale: string;
@@ -178,10 +184,13 @@ function SingleSection({
         <section className="mx-auto max-w-7xl px-4 py-16 sm:px-6 lg:px-8">
           <div className={imageUrl ? "grid items-center gap-10 lg:grid-cols-2" : "max-w-4xl"}>
             {imageUrl && imageFirst && (
-              <img
+              <CmsImage
                 src={imageUrl}
                 alt={str(locale === "ar" ? p.imageAltAr : p.imageAltEn) || title}
-                className="w-full rounded-2xl object-cover shadow-md"
+                width={800}
+                height={540}
+                sizes="(max-width: 1024px) 100vw, 50vw"
+                className="h-auto w-full rounded-2xl object-cover shadow-md"
               />
             )}
             <div>
@@ -194,10 +203,13 @@ function SingleSection({
               <RichTextRenderer html={body} className="mt-5" />
             </div>
             {imageUrl && !imageFirst && (
-              <img
+              <CmsImage
                 src={imageUrl}
                 alt={str(locale === "ar" ? p.imageAltAr : p.imageAltEn) || title}
-                className="w-full rounded-2xl object-cover shadow-md"
+                width={800}
+                height={540}
+                sizes="(max-width: 1024px) 100vw, 50vw"
+                className="h-auto w-full rounded-2xl object-cover shadow-md"
               />
             )}
           </div>
@@ -343,10 +355,12 @@ function SingleSection({
                     className="rounded-2xl border border-[var(--corp-border,#e5e3df)] bg-[var(--corp-surface,#ffffff)] p-5 transition-all hover:border-[var(--corp-accent,#b77d5b)]"
                   >
                     {brand.logoUrl && (
-                      <img
+                      <CmsImage
                         src={brand.logoUrl}
                         alt={pickLocalized(locale, brand.nameEn, brand.nameAr)}
-                        className="mb-3 h-10 object-contain"
+                        width={160}
+                        height={40}
+                        className="mb-3 h-10 w-auto object-contain"
                       />
                     )}
                     <h3 className="font-semibold text-[var(--corp-heading,#263442)]">
@@ -458,11 +472,15 @@ function SingleSection({
                 className="overflow-hidden rounded-2xl border border-[var(--corp-border,#e5e3df)] bg-[var(--corp-surface,#ffffff)]"
               >
                 {str(item.imageUrl) && (
-                  <img
-                    src={str(item.imageUrl)}
-                    alt={str(item.title)}
-                    className="h-48 w-full object-cover"
-                  />
+                  <div className="relative h-48 w-full overflow-hidden">
+                    <CmsImage
+                      src={str(item.imageUrl)}
+                      alt={str(item.title)}
+                      fill
+                      sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 33vw"
+                      className="object-cover"
+                    />
+                  </div>
                 )}
                 <div className="p-5">
                   <h3 className="font-semibold text-[var(--corp-heading,#263442)]">
@@ -604,11 +622,15 @@ function SingleSection({
                 className="rounded-2xl border border-[var(--corp-border,#e5e3df)] bg-[var(--corp-surface,#ffffff)] p-5"
               >
                 {leader.photoUrl && (
-                  <img
-                    src={leader.photoUrl}
-                    alt={pickLocalized(locale, leader.fullNameEn, leader.fullNameAr)}
-                    className="mb-4 h-44 w-full rounded-xl object-cover"
-                  />
+                  <div className="relative mb-4 h-44 w-full overflow-hidden rounded-xl">
+                    <CmsImage
+                      src={leader.photoUrl}
+                      alt={pickLocalized(locale, leader.fullNameEn, leader.fullNameAr)}
+                      fill
+                      sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 25vw"
+                      className="object-cover"
+                    />
+                  </div>
                 )}
                 <h3 className="font-bold text-[var(--corp-heading,#263442)]">
                   {pickLocalized(locale, leader.fullNameEn, leader.fullNameAr)}

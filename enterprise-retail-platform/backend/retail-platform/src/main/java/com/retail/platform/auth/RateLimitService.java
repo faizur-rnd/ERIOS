@@ -9,9 +9,13 @@ import org.springframework.data.redis.core.RedisCallback;
 import org.springframework.data.redis.core.RedisTemplate;
 import org.springframework.stereotype.Service;
 
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.time.Instant;
 import java.util.ArrayDeque;
 import java.util.Deque;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
@@ -27,7 +31,7 @@ public class RateLimitService {
     @Value("${app.security.rate-limit.in-memory-fallback:false}")
     private boolean inMemoryFallback;
 
-    // Lua script for atomic rate limiting (token bucket)
+    // Lua script for atomic rate limiting (sliding window ZSET)
     private static final String RATE_LIMIT_SCRIPT = """
         local key = KEYS[1]
         local limit = tonumber(ARGV[1])
@@ -44,12 +48,53 @@ public class RateLimitService {
             return {0, count}
         end
 
-        -- Add current request
-        redis.call('ZADD', key, now, now .. '-' .. math.random())
+        -- Add current request with collision-resistant member
+        redis.call('ZADD', key, now, now .. ':' .. count .. ':' .. math.random(1000000))
         redis.call('EXPIRE', key, window)
 
         return {1, count + 1}
         """;
+
+    private static final byte[] RATE_LIMIT_SCRIPT_BYTES = RATE_LIMIT_SCRIPT.getBytes(StandardCharsets.UTF_8);
+    private static final String RATE_LIMIT_SCRIPT_SHA1 = computeSha1Hex(RATE_LIMIT_SCRIPT_BYTES);
+
+    private static String computeSha1Hex(byte[] bytes) {
+        try {
+            byte[] digest = MessageDigest.getInstance("SHA-1").digest(bytes);
+            return HexFormat.of().formatHex(digest);
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException("SHA-1 unavailable", e);
+        }
+    }
+
+    private List<Object> executeRateLimitScript(String key, int limit, int windowSeconds, long now) {
+        byte[] keyBytes = key.getBytes(StandardCharsets.UTF_8);
+        byte[] limitBytes = String.valueOf(limit).getBytes(StandardCharsets.UTF_8);
+        byte[] windowBytes = String.valueOf(windowSeconds).getBytes(StandardCharsets.UTF_8);
+        byte[] nowBytes = String.valueOf(now).getBytes(StandardCharsets.UTF_8);
+
+        return redisTemplate.execute((RedisCallback<List<Object>>) connection -> {
+            try {
+                return connection.scriptingCommands().evalSha(
+                    RATE_LIMIT_SCRIPT_SHA1,
+                    ReturnType.MULTI,
+                    1,
+                    keyBytes, limitBytes, windowBytes, nowBytes
+                );
+            } catch (Exception ex) {
+                String msg = ex.getMessage();
+                if (msg != null && msg.contains("NOSCRIPT")) {
+                    return connection.scriptingCommands().eval(
+                        RATE_LIMIT_SCRIPT_BYTES,
+                        ReturnType.MULTI,
+                        1,
+                        keyBytes, limitBytes, windowBytes, nowBytes
+                    );
+                }
+                throw ex;
+            }
+        });
+    }
 
     /**
      * Check rate limit for a given key
@@ -64,21 +109,7 @@ public class RateLimitService {
         long now = Instant.now().toEpochMilli();
 
         try {
-            List<Object> result = redisTemplate.execute(
-                (RedisCallback<List<Object>>) connection -> {
-                    byte[] scriptBytes = RATE_LIMIT_SCRIPT.getBytes();
-                    byte[] keyBytes = key.getBytes();
-                    byte[] limitBytes = String.valueOf(limit).getBytes();
-                    byte[] windowBytes = String.valueOf(windowSeconds).getBytes();
-                    byte[] nowBytes = String.valueOf(now).getBytes();
-                    return connection.scriptingCommands().eval(
-                        scriptBytes,
-                        ReturnType.MULTI,
-                        1,
-                        keyBytes, limitBytes, windowBytes, nowBytes
-                    );
-                }
-            );
+            List<Object> result = executeRateLimitScript(key, limit, windowSeconds, now);
 
             if (result != null && !result.isEmpty()) {
                 Long allowed = (Long) result.get(0);
@@ -112,6 +143,13 @@ public class RateLimitService {
     }
 
     private void checkLocalLimit(String key, String prefix, String identifier, int limit, int windowSeconds, long now) {
+        if (localWindows.size() > 10_000) {
+            localWindows.entrySet().removeIf(entry -> {
+                synchronized (entry.getValue()) {
+                    return entry.getValue().isEmpty() || entry.getValue().peekLast() <= now - (windowSeconds * 1000L);
+                }
+            });
+        }
         long cutoff = now - (windowSeconds * 1000L);
         Deque<Long> timestamps = localWindows.computeIfAbsent(key, ignored -> new ArrayDeque<>());
         synchronized (timestamps) {
@@ -134,6 +172,7 @@ public class RateLimitService {
 
     private boolean isSensitiveRoute(String prefix) {
         return prefix.startsWith("auth:") || prefix.startsWith("public:write")
+            || prefix.startsWith("public:order") || prefix.startsWith("billing:webhook")
             || prefix.startsWith("stores:write") || prefix.startsWith("admin:")
             || prefix.startsWith("platform:");
     }
@@ -152,21 +191,7 @@ public class RateLimitService {
         long now = Instant.now().toEpochMilli();
 
         try {
-            List<Object> result = redisTemplate.execute(
-                (RedisCallback<List<Object>>) connection -> {
-                    byte[] scriptBytes = RATE_LIMIT_SCRIPT.getBytes();
-                    byte[] keyBytes = key.getBytes();
-                    byte[] limitBytes = String.valueOf(limit).getBytes();
-                    byte[] windowBytes = String.valueOf(windowSeconds).getBytes();
-                    byte[] nowBytes = String.valueOf(now).getBytes();
-                    return connection.scriptingCommands().eval(
-                        scriptBytes,
-                        ReturnType.MULTI,
-                        1,
-                        keyBytes, limitBytes, windowBytes, nowBytes
-                    );
-                }
-            );
+            List<Object> result = executeRateLimitScript(key, limit, windowSeconds, now);
 
             if (result != null && !result.isEmpty()) {
                 Long allowed = (Long) result.get(0);

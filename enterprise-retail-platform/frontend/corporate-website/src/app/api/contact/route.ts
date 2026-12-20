@@ -2,9 +2,9 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 
 const contactSchema = z.object({
-  fullName: z.string().min(2),
-  email: z.string().email(),
-  phone: z.string().optional().default(""),
+  fullName: z.string().trim().min(2).max(120),
+  email: z.string().trim().email().max(255),
+  phone: z.string().trim().max(40).optional().default(""),
   enquiryType: z.enum([
     "General",
     "Business",
@@ -13,18 +13,33 @@ const contactSchema = z.object({
     "Media",
     "Other",
   ]),
-  subject: z.string().min(3),
-  message: z.string().min(20),
+  subject: z.string().trim().min(3).max(200),
+  message: z.string().trim().min(20).max(5000),
   consent: z.boolean().refine((value) => value),
-  website: z.string().optional().default(""),
+  website: z.string().max(200).optional().default(""),
 });
 
 const WINDOW_MS = 10 * 60 * 1000;
 const MAX_REQUESTS = 5;
+const MAX_KEYS = 5000;
 const rateLimit = new Map<string, { count: number; resetAt: number }>();
+
+function pruneRateLimit(now: number): void {
+  if (rateLimit.size < MAX_KEYS) return;
+  for (const [key, entry] of rateLimit) {
+    if (entry.resetAt < now) {
+      rateLimit.delete(key);
+    }
+  }
+  if (rateLimit.size >= MAX_KEYS) {
+    const oldestKey = rateLimit.keys().next().value;
+    if (oldestKey) rateLimit.delete(oldestKey);
+  }
+}
 
 function isRateLimited(key: string): boolean {
   const now = Date.now();
+  pruneRateLimit(now);
   const entry = rateLimit.get(key);
   if (!entry || entry.resetAt < now) {
     rateLimit.set(key, { count: 1, resetAt: now + WINDOW_MS });
@@ -94,6 +109,7 @@ export async function POST(request: NextRequest) {
       const response = await fetch(`${backendUrl}/api/public/inquiries`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
+        signal: AbortSignal.timeout(8000),
         body: JSON.stringify({
           firstName,
           lastName,

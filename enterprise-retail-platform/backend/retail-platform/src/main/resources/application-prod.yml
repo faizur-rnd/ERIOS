@@ -1,5 +1,11 @@
 spring:
+  jpa:
+    properties:
+      hibernate:
+        format_sql: false
+        use_sql_comments: false
   datasource:
+    password: ${SPRING_DATASOURCE_PASSWORD:?Set SPRING_DATASOURCE_PASSWORD}
     hikari:
       minimum-idle: 5
   data:
@@ -16,6 +22,21 @@ spring:
 
 server:
   forward-headers-strategy: framework
+
+management:
+  tracing:
+    sampling:
+      probability: ${MANAGEMENT_TRACING_SAMPLE_RATE:0.1}
+
+logging:
+  level:
+    org.hibernate.SQL: WARN
+
+springdoc:
+  api-docs:
+    enabled: ${SPRINGDOC_API_DOCS_ENABLED:false}
+  swagger-ui:
+    enabled: ${SPRINGDOC_SWAGGER_UI_ENABLED:false}
 
 app:
   bootstrap:
@@ -34,3 +55,11 @@ app:
   security:
     rate-limit:
       in-memory-fallback: false
+  storage:
+    s3:
+      access-key: ${AWS_S3_ACCESS_KEY:?Set AWS_S3_ACCESS_KEY}
+      secret-key: ${AWS_S3_SECRET_KEY:?Set AWS_S3_SECRET_KEY}
+  billing:
+    webhook-secret: ${BILLING_WEBHOOK_SECRET:?Set BILLING_WEBHOOK_SECRET}
+    stripe:
+      secret-key: ${STRIPE_SECRET_KEY:?Set STRIPE_SECRET_KEY}

@@ -1,6 +1,10 @@
 import React from "react";
-import { isRtlLocale, isValidLocale, type Locale } from "@/lib/i18n";
+import { isRtlLocale, isValidLocale, SUPPORTED_LOCALES, type Locale } from "@/lib/i18n";
 import { LocaleDocumentSync } from "@/components/common/LocaleDocumentSync";
+
+export function generateStaticParams() {
+  return SUPPORTED_LOCALES.map((locale) => ({ locale }));
+}
 
 export default async function LocaleLayout({
   children,

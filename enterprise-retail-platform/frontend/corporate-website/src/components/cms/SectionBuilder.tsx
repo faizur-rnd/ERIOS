@@ -39,17 +39,22 @@ export function SectionBuilder({ pageId }: { pageId: string }) {
 
   const load = async () => {
     setLoading(true);
-    const [p, secs] = await Promise.all([
-      cmsAdminApi.getPage(pageId),
-      cmsAdminApi.listPageSections(pageId),
-    ]);
-    setPage(p);
-    setSections(secs);
-    if (secs.length > 0 && !selectedId) {
-      setSelectedId(secs[0].id);
-      setJsonText(JSON.stringify(secs[0].payloadEn ?? {}, null, 2));
+    try {
+      const [p, secs] = await Promise.all([
+        cmsAdminApi.getPage(pageId),
+        cmsAdminApi.listPageSections(pageId),
+      ]);
+      setPage(p);
+      setSections(secs);
+      if (secs.length > 0 && !selectedId) {
+        setSelectedId(secs[0].id);
+        setJsonText(JSON.stringify(secs[0].payloadEn ?? {}, null, 2));
+      }
+    } catch {
+      setMessage("Failed to load page sections.");
+    } finally {
+      setLoading(false);
     }
-    setLoading(false);
   };
 
   useEffect(() => {
@@ -66,51 +71,74 @@ export function SectionBuilder({ pageId }: { pageId: string }) {
   };
 
   const handleAdd = async (type: SectionType) => {
-    const created = await cmsAdminApi.addPageSection(pageId, {
-      sectionKey: `${type.toLowerCase()}-${Date.now() % 10000}`,
-      sectionType: type,
-      isVisible: true,
-      displayOrder: sections.length,
-      payloadEn: { title: `${type} Section` },
-      payloadAr: { title: `قسم ${type}` },
-    });
-    setSections((prev) => [...prev, created]);
-    selectSection(created);
+    setMessage(null);
+    try {
+      const created = await cmsAdminApi.addPageSection(pageId, {
+        sectionKey: `${type.toLowerCase()}-${Date.now() % 10000}`,
+        sectionType: type,
+        isVisible: true,
+        displayOrder: sections.length,
+        payloadEn: { title: `${type} Section` },
+        payloadAr: { title: `قسم ${type}` },
+      });
+      setSections((prev) => [...prev, created]);
+      selectSection(created);
+    } catch {
+      setMessage("Failed to add section.");
+    }
   };
 
   const handleMove = async (index: number, delta: -1 | 1) => {
     const target = index + delta;
     if (target < 0 || target >= sections.length) return;
+    const previous = sections;
     const copy = [...sections];
     [copy[index], copy[target]] = [copy[target], copy[index]];
     setSections(copy);
-    const reordered = await cmsAdminApi.reorderPageSections(
-      pageId,
-      copy.map((s) => s.id),
-    );
-    setSections(reordered);
+    try {
+      const reordered = await cmsAdminApi.reorderPageSections(
+        pageId,
+        copy.map((s) => s.id),
+      );
+      setSections(reordered);
+    } catch {
+      setSections(previous);
+      setMessage("Failed to reorder sections.");
+    }
   };
 
   const handleToggleVisible = async (sec: PageSectionDto) => {
-    const updated = await cmsAdminApi.updatePageSection(pageId, sec.id, {
-      ...sec,
-      isVisible: !sec.isVisible,
-    });
-    setSections((prev) => prev.map((s) => (s.id === sec.id ? updated : s)));
+    try {
+      const updated = await cmsAdminApi.updatePageSection(pageId, sec.id, {
+        ...sec,
+        isVisible: !sec.isVisible,
+      });
+      setSections((prev) => prev.map((s) => (s.id === sec.id ? updated : s)));
+    } catch {
+      setMessage("Failed to update section visibility.");
+    }
   };
 
   const handleDuplicate = async (sec: PageSectionDto) => {
-    const dup = await cmsAdminApi.duplicatePageSection(pageId, sec.id);
-    setSections((prev) => [...prev, dup]);
-    selectSection(dup);
+    try {
+      const dup = await cmsAdminApi.duplicatePageSection(pageId, sec.id);
+      setSections((prev) => [...prev, dup]);
+      selectSection(dup);
+    } catch {
+      setMessage("Failed to duplicate section.");
+    }
   };
 
   const handleDelete = async (sec: PageSectionDto) => {
-    await cmsAdminApi.deletePageSection(pageId, sec.id);
-    setSections((prev) => prev.filter((s) => s.id !== sec.id));
-    if (selectedId === sec.id) {
-      setSelectedId(null);
-      setJsonText("{}");
+    try {
+      await cmsAdminApi.deletePageSection(pageId, sec.id);
+      setSections((prev) => prev.filter((s) => s.id !== sec.id));
+      if (selectedId === sec.id) {
+        setSelectedId(null);
+        setJsonText("{}");
+      }
+    } catch {
+      setMessage("Failed to delete section.");
     }
   };
 
@@ -228,7 +256,7 @@ export function SectionBuilder({ pageId }: { pageId: string }) {
                       {sec.isVisible ? (
                         <Eye className="h-4 w-4" />
                       ) : (
-                        <EyeOff className="h-4 w-4 text-slate-400" />
+                        <EyeOff className="h-4 w-4 text-corp-secondary" />
                       )}
                     </button>
                     <button
@@ -242,25 +270,29 @@ export function SectionBuilder({ pageId }: { pageId: string }) {
                     <button
                       type="button"
                       onClick={async () => {
-                        const updated = await cmsAdminApi.updatePageSection(pageId, sec.id, {
-                          isLocked: !sec.isLocked,
-                        });
-                        setSections((prev) => prev.map((s) => (s.id === sec.id ? updated : s)));
+                        try {
+                          const updated = await cmsAdminApi.updatePageSection(pageId, sec.id, {
+                            isLocked: !sec.isLocked,
+                          });
+                          setSections((prev) => prev.map((s) => (s.id === sec.id ? updated : s)));
+                        } catch {
+                          setMessage("Failed to update lock status.");
+                        }
                       }}
                       className="rounded p-1 hover:bg-black/5"
                       title={sec.isLocked ? "Unlock section" : "Lock section"}
                     >
                       {sec.isLocked ? (
-                        <Lock className="h-4 w-4 text-amber-600" />
+                        <Lock className="h-4 w-4 text-corp-status-warning" />
                       ) : (
-                        <Unlock className="h-4 w-4 text-slate-400" />
+                        <Unlock className="h-4 w-4 text-corp-secondary" />
                       )}
                     </button>
                     <button
                       type="button"
                       disabled={sec.isLocked}
                       onClick={() => handleDelete(sec)}
-                      className="rounded p-1 text-red-600 hover:bg-red-50"
+                      className="rounded p-1 text-corp-status-error hover:bg-corp-error-10 disabled:opacity-40"
                       title="Delete"
                     >
                       <Trash2 className="h-4 w-4" />

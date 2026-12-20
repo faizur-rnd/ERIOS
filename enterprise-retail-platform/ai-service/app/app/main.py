@@ -1,6 +1,7 @@
 """
 AI Intelligence Service for Enterprise Retail Platform
 """
+import hmac
 import os
 import time
 from contextlib import asynccontextmanager
@@ -130,7 +131,7 @@ async def enforce_service_auth(request: Request, call_next):
                     status_code=503,
                     content={"error": "service authentication not configured"},
                 )
-        elif request.headers.get("X-API-Key") != configured_key:
+        elif not hmac.compare_digest(request.headers.get("X-API-Key", ""), configured_key):
             return JSONResponse(status_code=401, content={"error": "unauthorized"})
     return await call_next(request)
 
@@ -147,7 +148,7 @@ async def global_exception_handler(request: Request, exc: Exception):
     )
     return JSONResponse(
         status_code=500,
-        content={"error": "Internal server error", "request_id": request.state.request_id},
+        content={"error": "Internal server error", "request_id": getattr(request.state, "request_id", None)},
     )
 
 
@@ -164,12 +165,35 @@ async def health_check():
 @app.get("/ready")
 async def readiness_check():
     """Readiness check endpoint"""
-    # Check database, redis, etc.
-    return {
-        "status": "ready",
-        "service": "ai-service",
-        "version": settings.VERSION,
-    }
+    from sqlalchemy import text
+    from app.core.database import async_session_maker
+    from app.core.redis import get_redis
+
+    checks = {}
+    try:
+        async with async_session_maker() as session:
+            await session.execute(text("SELECT 1"))
+        checks["database"] = "healthy"
+    except Exception:
+        checks["database"] = "unhealthy"
+
+    try:
+        client = await get_redis()
+        await client.ping()
+        checks["redis"] = "healthy"
+    except Exception:
+        checks["redis"] = "unhealthy"
+
+    all_healthy = all(v == "healthy" for v in checks.values())
+    return JSONResponse(
+        status_code=200 if all_healthy else 503,
+        content={
+            "status": "ready" if all_healthy else "not ready",
+            "service": "ai-service",
+            "version": settings.VERSION,
+            "checks": checks,
+        },
+    )
 
 
 @app.get("/metrics", include_in_schema=False)
